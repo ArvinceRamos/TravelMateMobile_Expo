@@ -22,7 +22,9 @@
           "microphonePermission": "Allow TravelMate AI to use your microphone so you can dictate travel questions.",
           "speechRecognitionPermission": "Allow TravelMate AI to convert your speech into text for the chat composer.",
           "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox"
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.tts",
+            "com.google.android.as"
           ]
         }
       ]
@@ -34,7 +36,12 @@
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "package": "com.anonymous.travelmateai"
+      "package": "com.anonymous.travelmateai",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyD6wVPvwJgbxdYu8lHMgOVIKvOW-MTGSiY"
+        }
+      }
     },
     "extra": {
       "eas": {

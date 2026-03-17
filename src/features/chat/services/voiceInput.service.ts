@@ -1,5 +1,8 @@
 import { Platform } from 'react-native';
-import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
+import {
+  ExpoSpeechRecognitionModule,
+  type SpeechRecognitionOptions,
+} from 'expo-speech-recognition';
 
 export type VoicePermissionState =
   | 'granted'
@@ -95,12 +98,23 @@ export async function requestVoicePermission(): Promise<{
 }
 
 export function startVoiceRecognition() {
-  ExpoSpeechRecognitionModule.start({
-    lang: 'en-PH',
+  const options: SpeechRecognitionOptions = {
     interimResults: true,
     continuous: false,
     maxAlternatives: 1,
-  });
+  };
+
+  if (Platform.OS === 'ios') {
+    options.lang = 'en-PH';
+  }
+
+  if (Platform.OS === 'android') {
+    options.androidIntentOptions = {
+      EXTRA_LANGUAGE_MODEL: 'web_search',
+    };
+  }
+
+  ExpoSpeechRecognitionModule.start(options);
 }
 
 export function stopVoiceRecognition() {

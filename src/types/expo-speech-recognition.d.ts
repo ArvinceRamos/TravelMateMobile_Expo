@@ -28,6 +28,9 @@ declare module 'expo-speech-recognition' {
     interimResults?: boolean;
     continuous?: boolean;
     maxAlternatives?: number;
+    requiresOnDeviceRecognition?: boolean;
+    androidRecognitionServicePackage?: string;
+    androidIntentOptions?: Record<string, string | number | boolean>;
   };
 
   export const ExpoSpeechRecognitionModule: {
@@ -39,7 +42,10 @@ declare module 'expo-speech-recognition' {
     isRecognitionAvailable: () => boolean;
     addListener: (
       eventName: 'start' | 'end' | 'result' | 'error' | 'nomatch',
-      listener: ((event: SpeechRecognitionResultEvent) => void) | ((event: SpeechRecognitionErrorEvent) => void) | (() => void),
+      listener:
+        | ((event: SpeechRecognitionResultEvent) => void)
+        | ((event: SpeechRecognitionErrorEvent) => void)
+        | (() => void),
     ) => { remove: () => void };
   };
 }

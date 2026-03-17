@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition';
 import {
   abortVoiceRecognition,
@@ -61,6 +61,10 @@ export function useVoiceInput({
   onFinalText: (text: string) => void;
 }) {
   const supported = useMemo(() => isVoiceInputSupported(), []);
+  const onFinalTextRef = useRef(onFinalText);
+  const userStoppedRef = useRef(false);
+  const unmountingRef = useRef(false);
+
   const [permissionState, setPermissionState] = useState<VoicePermissionState>(
     supported ? 'undetermined' : 'unsupported',
   );
@@ -71,6 +75,10 @@ export function useVoiceInput({
   const [error, setError] = useState<string | null>(
     supported ? null : getUnsupportedVoiceInputMessage(),
   );
+
+  useEffect(() => {
+    onFinalTextRef.current = onFinalText;
+  }, [onFinalText]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,10 +106,13 @@ export function useVoiceInput({
   useEffect(() => {
     if (!supported) return undefined;
 
+    unmountingRef.current = false;
+
     const subscriptions: Array<{ remove: () => void }> = [];
 
     subscriptions.push(
       ExpoSpeechRecognitionModule.addListener('start', () => {
+        userStoppedRef.current = false;
         setStatus('listening');
         setError(null);
       }),
@@ -109,6 +120,8 @@ export function useVoiceInput({
 
     subscriptions.push(
       ExpoSpeechRecognitionModule.addListener('end', () => {
+        if (unmountingRef.current) return;
+        userStoppedRef.current = false;
         setStatus('idle');
         setInterimText('');
       }),
@@ -126,13 +139,24 @@ export function useVoiceInput({
         if (finalText) {
           setInterimText('');
           setStatus('processing');
-          onFinalText(finalText);
+          onFinalTextRef.current(finalText);
         }
       }),
     );
 
     subscriptions.push(
       ExpoSpeechRecognitionModule.addListener('error', (event: SpeechRecognitionErrorEvent) => {
+        if (unmountingRef.current) return;
+
+        if (event?.error === 'aborted' && userStoppedRef.current) {
+          userStoppedRef.current = false;
+          setError(null);
+          setInterimText('');
+          setStatus('idle');
+          return;
+        }
+
+        userStoppedRef.current = false;
         const message = mapVoiceErrorToMessage(event?.error, event?.message || null);
         setError(message);
         setInterimText('');
@@ -142,6 +166,7 @@ export function useVoiceInput({
 
     subscriptions.push(
       ExpoSpeechRecognitionModule.addListener('nomatch', () => {
+        userStoppedRef.current = false;
         setInterimText('');
         setStatus('idle');
         setError('I could not catch that. Try again and speak a bit more clearly.');
@@ -149,12 +174,16 @@ export function useVoiceInput({
     );
 
     return () => {
+      unmountingRef.current = true;
+      userStoppedRef.current = true;
+
       for (const subscription of subscriptions) {
         subscription.remove();
       }
+
       abortVoiceRecognition();
     };
-  }, [onFinalText, supported]);
+  }, [supported]);
 
   const start = useCallback(async () => {
     if (!supported) {
@@ -163,6 +192,7 @@ export function useVoiceInput({
       return;
     }
 
+    userStoppedRef.current = false;
     setError(null);
     setInterimText('');
     setStatus('requesting_permission');
@@ -189,6 +219,7 @@ export function useVoiceInput({
   }, [supported]);
 
   const stop = useCallback(() => {
+    userStoppedRef.current = true;
     setStatus('processing');
     stopVoiceRecognition();
   }, []);
