@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "TravelMate AI",
+    "slug": "travelmate-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "plugins": [
+      "expo-notifications",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow TravelMate AI to access your photos so you can upload a profile picture."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow TravelMate AI to use your microphone so you can dictate travel questions.",
+          "speechRecognitionPermission": "Allow TravelMate AI to convert your speech into text for the chat composer.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "android": {
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ],
+      "package": "com.anonymous.travelmateai"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "f97c92e4-1902-4cf5-889e-3f95afce21f9"
+      }
+    }
+  }
+}
