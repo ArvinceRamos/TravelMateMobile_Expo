@@ -1,7 +1,8 @@
 // src/app/navigation/MainTabNavigator.tsx
 import React from 'react';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../providers/ThemeProvider';
 import { TAB_LABELS } from '../../config/constants';
 import ChatHomeScreen from '../../features/chat/screens/ChatHomeScreen';
@@ -23,33 +24,51 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export function MainTabNavigator() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const unreadCount = useNotificationsStore((state) =>
     state.reminderOrder
       .map((id) => state.remindersById[id])
       .filter((item) => Boolean(item) && !item?.read && !item?.deleted).length,
   );
 
+  const bottomInset = Math.max(insets.bottom + 6, Platform.OS === 'android' ? 18 : 14);
+
   return (
     <Tab.Navigator
       screenOptions={{
         headerTitleAlign: 'center',
         headerStyle: {
-          backgroundColor: theme.colors.surface,
+          backgroundColor: theme.colors.background,
         },
         headerTintColor: theme.colors.text,
+        headerTitleStyle: {
+          fontSize: theme.fontSize.md,
+          fontWeight: '700',
+        },
         headerShadowVisible: false,
-        tabBarActiveTintColor: theme.colors.primary,
-        tabBarInactiveTintColor: theme.colors.textSecondary,
+        tabBarHideOnKeyboard: true,
+        tabBarActiveTintColor: theme.colors.text,
+        tabBarActiveBackgroundColor: theme.colors.primarySoft,
+        tabBarInactiveTintColor: theme.colors.textMuted,
         tabBarStyle: {
-          backgroundColor: theme.colors.surface,
+          backgroundColor: theme.colors.background,
           borderTopColor: theme.colors.border,
-          height: 64,
-          paddingBottom: 8,
+          borderTopWidth: 1,
+          height: 64 + bottomInset,
           paddingTop: 8,
+          paddingBottom: bottomInset,
+          paddingHorizontal: 10,
+        },
+        tabBarItemStyle: {
+          marginHorizontal: 4,
+          borderRadius: theme.radius.lg,
+          paddingTop: 2,
+          paddingBottom: 2,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
+          fontSize: theme.fontSize.xs,
+          fontWeight: '700',
+          marginBottom: 2,
         },
         sceneStyle: {
           backgroundColor: theme.colors.background,
@@ -91,6 +110,12 @@ export function MainTabNavigator() {
           tabBarLabel: TAB_LABELS.notifications,
           tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>🔔</Text>,
           tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: theme.colors.primary,
+            color: theme.colors.text,
+            fontSize: theme.fontSize.xs,
+            fontWeight: '700',
+          },
         }}
       />
       <Tab.Screen

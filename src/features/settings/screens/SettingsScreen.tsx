@@ -4,7 +4,6 @@ import {
   Alert,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import AppScreen from '../../../components/common/AppScreen';
+import KeyboardResponsiveScrollView from '../../../components/common/KeyboardResponsiveScrollView';
 import { theme } from '../../../config/theme';
 import { useSettingsStore } from '../../../store/settings.store';
 import { useAuthStore } from '../../auth/store/auth.store';
@@ -258,7 +258,7 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
 
   return (
     <AppScreen>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardResponsiveScrollView contentContainerStyle={styles.content} bottomSpacing={theme.spacing.xl}>
         <View style={styles.heroCard}>
           <View style={styles.heroTextWrap}>
             <Text style={styles.eyebrow}>Profile and travel preferences</Text>
@@ -521,7 +521,7 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
             {logoutLoading ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.primaryButtonText}>Log out</Text>}
           </Pressable>
         </View>
-      </ScrollView>
+      </KeyboardResponsiveScrollView>
     </AppScreen>
   );
 }

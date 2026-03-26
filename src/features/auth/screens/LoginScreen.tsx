@@ -1,10 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import AuthScaffold from '../components/AuthScaffold';
-import { ErrorNotice, FormField, InfoNotice, PrimaryButton, TextLink } from '../components/AuthFormParts';
-import { loginWithEmail } from '../services/auth.service';
+import {
+  ErrorNotice,
+  FormField,
+  GoogleButton,
+  InfoNotice,
+  OrDivider,
+  PrimaryButton,
+  TextLink,
+} from '../components/AuthFormParts';
+import { loginWithEmail, signInWithGoogle } from '../services/auth.service';
 import { useAuthStore } from '../store/auth.store';
-import { theme } from '../../../config/theme';
 
 export default function LoginScreen() {
   const setScreenMode = useAuthStore((state) => state.setScreenMode);
@@ -16,17 +23,19 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const [googleInfo, setGoogleInfo] = useState<string | null>(null);
 
   const statusNote = useMemo(() => {
+    if (authError) {
+      return 'Check your details and try again.';
+    }
+
     if (status === 'signed_out') {
-      return 'Sign in to save chats and itineraries across devices.';
+      return 'Sign in to keep your chats, saved itineraries, and trip context synced across devices.';
     }
 
-    if (status === 'error' && authError) {
-      return authError;
-    }
-
-    return 'Use your verified email account to continue into TravelMate AI.';
+    return 'Use your verified email account or Google account to continue planning your trips.';
   }, [authError, status]);
 
   async function handleLogin() {
@@ -34,6 +43,7 @@ export default function LoginScreen() {
     const cleanPassword = password.trim();
 
     clearError();
+    setGoogleInfo(null);
 
     if (!cleanEmail) {
       setError('Please enter your email.');
@@ -60,20 +70,62 @@ export default function LoginScreen() {
     }
   }
 
+  async function handleGoogleLogin() {
+    clearError();
+    setGoogleInfo(null);
+    setGoogleSubmitting(true);
+
+    try {
+      const result = await signInWithGoogle();
+
+      if (result.cancelled) {
+        setGoogleInfo('Google sign-in canceled.');
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Google login failed.');
+    } finally {
+      setGoogleSubmitting(false);
+    }
+  }
+
   function handleGoToSignup() {
     clearError();
+    setGoogleInfo(null);
     setPassword('');
     setScreenMode('signup');
   }
 
+  function handleBackToSelection() {
+    clearError();
+    setGoogleInfo(null);
+    setPassword('');
+    setScreenMode('selection');
+  }
+
+  const formBusy = submitting || googleSubmitting;
+
   return (
     <AuthScaffold
-      eyebrow="Phase 5 Auth"
-      title="Log in"
-      subtitle="Saved chats, itineraries, and account state stay tied to your Firebase account."
+      variant="form"
+      eyebrow="Welcome back"
+      title="Login"
+      subtitle="Sign in to continue planning your trips."
+      mode="login"
+      onModeChange={setScreenMode}
+      onBack={handleBackToSelection}
     >
-      <InfoNotice message={statusNote} tone={status === 'error' ? 'neutral' : 'neutral'} />
-      <ErrorNotice message={status === 'error' ? authError : null} />
+      <GoogleButton
+        label="Continue with Google"
+        onPress={handleGoogleLogin}
+        disabled={submitting}
+        loading={googleSubmitting}
+      />
+
+      <OrDivider />
+
+      <ErrorNotice message={authError} />
+      {googleInfo ? <InfoNotice message={googleInfo} /> : null}
+      <InfoNotice message={statusNote} />
 
       <FormField
         label="Email"
@@ -81,6 +133,10 @@ export default function LoginScreen() {
         onChangeText={setEmail}
         placeholder="you@example.com"
         keyboardType="email-address"
+        autoComplete="email"
+        textContentType="emailAddress"
+        returnKeyType="next"
+        editable={!googleSubmitting}
       />
 
       <FormField
@@ -89,26 +145,56 @@ export default function LoginScreen() {
         onChangeText={setPassword}
         placeholder="Enter your password"
         secureTextEntry
+        autoComplete="password"
+        textContentType="password"
+        returnKeyType="done"
+        editable={!googleSubmitting}
       />
 
-      <PrimaryButton label="Log in" onPress={handleLogin} loading={submitting} />
+      <View style={styles.linkRow}>
+        <Text style={styles.helperText}>Forgot password?</Text>
+        <TextLink label="Create an account" onPress={handleGoToSignup} disabled={formBusy} />
+      </View>
+
+      <PrimaryButton
+        label="Login"
+        onPress={handleLogin}
+        loading={submitting}
+        disabled={googleSubmitting}
+      />
 
       <View style={styles.footerRow}>
-        <Text style={styles.footerText}>No account yet?</Text>
-        <TextLink label="Create account" onPress={handleGoToSignup} disabled={submitting} />
+        <Text style={styles.footerText}>New here?</Text>
+        <TextLink label="Sign up" onPress={handleGoToSignup} disabled={formBusy} />
       </View>
     </AuthScaffold>
   );
 }
 
 const styles = StyleSheet.create({
-  footerRow: {
+  linkRow: {
     flexDirection: 'row',
-    gap: theme.spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
     flexWrap: 'wrap',
   },
+  helperText: {
+    color: 'rgba(17, 24, 39, 0.58)',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  footerRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+    marginTop: 2,
+  },
   footerText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
+    color: 'rgba(17, 24, 39, 0.58)',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

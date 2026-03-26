@@ -7,7 +7,8 @@ const fallbackEnv = {
   firebaseStorageBucket: 'travelmateai-5a3a8.firebasestorage.app',
   firebaseMessagingSenderId: '454306252138',
   firebaseAppId: '1:454306252138:web:3ca625095ae8f36b1bd113',
-  googleMapsApiKey: 'AIzaSyD6wVPvwJgbxdYu8lHMgOVIKvOW-MTGSiY',
+  googleMapsApiKey: '',
+  googleWebClientId: '',
 } as const;
 
 function readEnvValue(value: string | undefined, fallback = '') {
@@ -37,6 +38,10 @@ export const env = {
   ),
   firebaseAppId: readEnvValue(process.env.EXPO_PUBLIC_FIREBASE_APP_ID, fallbackEnv.firebaseAppId),
   googleMapsApiKey: readEnvValue(process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY, fallbackEnv.googleMapsApiKey),
+  googleWebClientId: readEnvValue(
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+    fallbackEnv.googleWebClientId,
+  ),
 } as const;
 
 export function getMissingFirebaseEnvKeys() {

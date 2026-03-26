@@ -67,6 +67,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.lg,
     gap: theme.spacing.md,
+    ...theme.shadow.card,
   },
   headerRow: {
     flexDirection: 'row',
@@ -76,16 +77,17 @@ const styles = StyleSheet.create({
   title: {
     color: theme.colors.text,
     fontSize: theme.fontSize.lg,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   subtitle: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.sm,
     marginTop: 4,
+    lineHeight: 20,
   },
   clearButton: {
     minHeight: 38,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
@@ -96,7 +98,7 @@ const styles = StyleSheet.create({
   clearButtonText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   errorText: {
     color: theme.colors.danger,
@@ -122,7 +124,7 @@ const styles = StyleSheet.create({
   metaLabel: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },

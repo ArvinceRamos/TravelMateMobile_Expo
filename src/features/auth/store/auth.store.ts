@@ -9,7 +9,7 @@ type AuthStatus =
   | 'signed_out'
   | 'error';
 
-type AuthScreenMode = 'login' | 'signup';
+type AuthScreenMode = 'selection' | 'login' | 'signup';
 
 type SignupDraft = {
   name: string;
@@ -39,7 +39,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   status: 'idle',
   user: null,
   error: null,
-  screenMode: 'login',
+  screenMode: 'selection',
   signupDraft: {
     name: '',
     email: '',
@@ -58,7 +58,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       status: 'signed_in',
       user,
       error: null,
-      screenMode: 'login',
+      screenMode: 'selection',
       signupDraft: {
         name: '',
         email: '',
@@ -79,6 +79,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       status: 'signed_out',
       user: null,
       error: null,
+      screenMode: 'selection',
     })),
   setError: (message) =>
     set((state) => ({

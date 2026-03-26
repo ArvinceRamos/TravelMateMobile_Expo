@@ -75,7 +75,7 @@ export default function PlaceSearchInput({
       <TextInput
         value={value}
         placeholder={placeholder}
-        placeholderTextColor={theme.colors.textSecondary}
+        placeholderTextColor={theme.colors.textMuted}
         onChangeText={(next) => {
           onChangeText(next);
           setOpen(true);
@@ -97,14 +97,14 @@ export default function PlaceSearchInput({
           ) : items.length === 0 && value.trim() ? (
             <Text style={styles.statusText}>No matches yet.</Text>
           ) : (
-            items.map((item) => (
+            items.map((item, index) => (
               <Pressable
                 key={item.id}
                 onPress={() => {
                   onSelect(item);
                   setOpen(false);
                 }}
-                style={({ pressed }) => [styles.item, pressed ? styles.pressed : null]}
+                style={({ pressed }) => [styles.item, index > 0 ? styles.itemBorder : null, pressed ? styles.pressed : null]}
               >
                 <Text style={styles.itemTitle}>{item.title}</Text>
                 {!!item.subtitle && <Text style={styles.itemSubtitle}>{item.subtitle}</Text>}
@@ -127,8 +127,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   input: {
-    minHeight: 48,
-    borderRadius: theme.radius.lg,
+    minHeight: 50,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
@@ -140,14 +140,15 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   dropdown: {
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
     overflow: 'hidden',
+    ...theme.shadow.soft,
   },
   statusRow: {
-    minHeight: 52,
+    minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
@@ -157,24 +158,28 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.sm,
     padding: theme.spacing.md,
+    lineHeight: 20,
   },
   item: {
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
+    paddingVertical: theme.spacing.md,
+  },
+  itemBorder: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: theme.colors.border,
   },
   itemTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   itemSubtitle: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.sm,
     marginTop: 4,
+    lineHeight: 18,
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.84,
   },
 });

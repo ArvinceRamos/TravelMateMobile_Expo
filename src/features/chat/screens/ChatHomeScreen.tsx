@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppScreen from '../../../components/common/AppScreen';
 import { theme } from '../../../config/theme';
 import { useAuthStore } from '../../auth/store/auth.store';
@@ -50,6 +50,9 @@ function formatRelativeDate(value: number) {
 export default function ChatHomeScreen() {
   const user = useAuthStore((state) => state.user);
   const currentView = useChatStore((state) => state.currentView);
+  const selectedChatId = useChatStore((state) => state.selectedChatId);
+  const hasHydrated = useChatStore((state) => state.hasHydrated);
+  const chatsLoaded = useChatStore((state) => state.chatsLoaded);
   const chatOrder = useChatStore((state) => state.chatOrder);
   const chatsById = useChatStore((state) => state.chatsById);
   const startNewChat = useChatStore((state) => state.startNewChat);
@@ -57,6 +60,7 @@ export default function ChatHomeScreen() {
   const setDraft = useChatStore((state) => state.setDraft);
   const hydrateChats = useChatStore((state) => state.hydrateChats);
   const showHome = useChatStore((state) => state.showHome);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -64,11 +68,32 @@ export default function ChatHomeScreen() {
     return subscribeChats(user.uid, (rows) => {
       hydrateChats(rows);
     });
-  }, [hydrateChats, user?.uid]);
+  }, [hydrateChats, retryKey, user?.uid]);
 
   const chatSessions = useMemo(() => {
     return chatOrder.map((id) => chatsById[id]).filter(Boolean);
   }, [chatOrder, chatsById]);
+
+  const hasSelectedChat = typeof selectedChatId === 'string' && selectedChatId.length > 0;
+
+  const restoringExistingThread =
+    hasHydrated &&
+    currentView === 'thread' &&
+    hasSelectedChat &&
+    !chatsById[selectedChatId as string] &&
+    !chatsLoaded;
+
+  if (restoringExistingThread) {
+    return (
+      <AppScreen>
+        <View style={styles.loadingState}>
+          <ActivityIndicator color={theme.colors.primary} />
+          <Text style={styles.loadingTitle}>Restoring your chat…</Text>
+          <Text style={styles.loadingSubtitle}>We’re loading your saved conversation before showing the thread.</Text>
+        </View>
+      </AppScreen>
+    );
+  }
 
   if (currentView === 'thread') {
     return (
@@ -89,7 +114,7 @@ export default function ChatHomeScreen() {
           </Text>
           <Pressable
             onPress={() => {
-              setDraft('');
+              setDraft('', null);
               startNewChat();
             }}
             style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : null]}
@@ -108,7 +133,7 @@ export default function ChatHomeScreen() {
             <Pressable
               key={item.title}
               onPress={() => {
-                setDraft(item.prompt);
+                setDraft(item.prompt, null);
                 startNewChat();
               }}
               style={({ pressed }) => [styles.starterCard, pressed ? styles.pressed : null]}
@@ -123,13 +148,36 @@ export default function ChatHomeScreen() {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Recent chats</Text>
           <Text style={styles.sectionSubtitle}>Your latest saved conversations from Firestore.</Text>
+          {user?.uid && !chatsLoaded ? (
+            <Pressable
+              onPress={() => setRetryKey((value) => value + 1)}
+              style={({ pressed }) => [styles.linkButton, pressed ? styles.pressed : null]}
+            >
+              <Text style={styles.linkButtonText}>Retry loading chats</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <View style={styles.listCard}>
-          {chatSessions.length === 0 ? (
+          {!chatsLoaded && user?.uid ? (
+            <View style={styles.emptyListState}>
+              <ActivityIndicator color={theme.colors.primary} />
+              <Text style={styles.emptyListTitle}>Loading chats…</Text>
+              <Text style={styles.emptyListSubtitle}>We’re restoring your latest conversations from Firestore.</Text>
+            </View>
+          ) : chatSessions.length === 0 ? (
             <View style={styles.emptyListState}>
               <Text style={styles.emptyListTitle}>No chats yet</Text>
               <Text style={styles.emptyListSubtitle}>Start a new conversation and it will appear here automatically.</Text>
+              <Pressable
+                onPress={() => {
+                  setDraft('', null);
+                  startNewChat();
+                }}
+                style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}
+              >
+                <Text style={styles.secondaryButtonText}>Start chatting</Text>
+              </Pressable>
             </View>
           ) : (
             chatSessions.map((chat, index) => (
@@ -163,26 +211,49 @@ export default function ChatHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     padding: theme.spacing.lg,
-    paddingBottom: theme.spacing.xl,
+    paddingBottom: theme.spacing.xxl,
+    gap: theme.spacing.lg,
+  },
+  loadingState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.xl,
+    gap: theme.spacing.sm,
+  },
+  loadingTitle: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.lg,
+    fontWeight: '700',
+    marginTop: theme.spacing.sm,
+  },
+  loadingSubtitle: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.md,
+    lineHeight: 22,
+    textAlign: 'center',
   },
   heroCard: {
     borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.xl,
+    gap: theme.spacing.sm,
+    ...theme.shadow.card,
   },
   eyebrow: {
     color: theme.colors.primary,
     fontSize: theme.fontSize.sm,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
     textTransform: 'uppercase',
   },
   title: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.xxl,
-    fontWeight: '700',
+    fontSize: theme.fontSize.xl,
+    fontWeight: '800',
+    letterSpacing: -0.3,
     marginBottom: theme.spacing.sm,
   },
   subtitle: {
@@ -190,6 +261,7 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.md,
     lineHeight: 22,
     marginBottom: theme.spacing.lg,
+    maxWidth: 620,
   },
   primaryButton: {
     alignSelf: 'flex-start',
@@ -211,7 +283,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: theme.fontSize.lg,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
   },
   sectionSubtitle: {
     color: theme.colors.textSecondary,
@@ -226,7 +298,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.md,
+    minHeight: 112,
+    justifyContent: 'flex-start',
   },
   starterEmoji: {
     fontSize: 28,
@@ -236,7 +310,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
   },
   starterSubtitle: {
     color: theme.colors.textSecondary,
@@ -248,7 +322,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    overflow: 'hidden',
+    padding: theme.spacing.lg,
+    ...theme.shadow.card,
   },
   emptyListState: {
     padding: theme.spacing.lg,
@@ -257,12 +332,38 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
   },
   emptyListSubtitle: {
     color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.md,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  secondaryButton: {
+    alignSelf: 'center',
+    minHeight: 40,
+    marginTop: theme.spacing.md,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: theme.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryButtonText: {
+    color: theme.colors.text,
     fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+    fontWeight: '700',
+  },
+  linkButton: {
+    alignSelf: 'flex-start',
+    marginTop: theme.spacing.sm,
+  },
+  linkButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.sm,
+    fontWeight: '700',
   },
   chatRow: {
     flexDirection: 'row',
@@ -283,7 +384,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
+    marginBottom: theme.spacing.sm,
   },
   chatRowPreview: {
     color: theme.colors.textSecondary,
@@ -292,7 +393,7 @@ const styles = StyleSheet.create({
   },
   chatRowMeta: {
     color: theme.colors.textSecondary,
-    fontSize: 11,
+    fontSize: theme.fontSize.sm,
     marginTop: 2,
   },
   pressed: {

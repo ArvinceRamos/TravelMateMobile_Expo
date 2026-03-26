@@ -21,19 +21,27 @@ export type ChatMessage = NormalizedMessage & {
 
 type ChatView = 'home' | 'thread';
 
+type PersistedChatState = {
+  ownerUid: string | null;
+  currentView: ChatView;
+  selectedChatId: string | null;
+  draftsByChatKey: Record<string, string>;
+};
+
 type ChatState = {
   hasHydrated: boolean;
   ownerUid: string | null;
   currentView: ChatView;
   selectedChatId: string | null;
-  draft: string;
+  chatsLoaded: boolean;
+  draftsByChatKey: Record<string, string>;
   sending: boolean;
   lastError: string | null;
   chatsById: Record<string, ChatSession>;
   chatOrder: string[];
   messagesByChatId: Record<string, ChatMessage[]>;
   setHasHydrated: (value: boolean) => void;
-  setDraft: (value: string) => void;
+  setDraft: (value: string, chatId?: string | null) => void;
   setSending: (value: boolean) => void;
   setLastError: (value: string | null) => void;
   showHome: () => void;
@@ -45,10 +53,37 @@ type ChatState = {
   appendAssistantMessage: (chatId: string, content: string, pending?: boolean) => void;
   setMessagesForChat: (chatId: string, messages: ChatMessage[]) => void;
   getMessagesForChat: (chatId: string | null | undefined) => ChatMessage[];
-  clearDraft: () => void;
+  getDraft: (chatId?: string | null) => string;
+  clearDraft: (chatId?: string | null) => void;
   clearChatMessages: (chatId: string) => void;
   resetForAuthUser: (uid: string | null) => void;
 };
+
+const NEW_CHAT_DRAFT_KEY = '__new_chat__';
+
+function getDraftKey(chatId?: string | null) {
+  const normalized = String(chatId || '').trim();
+  return normalized || NEW_CHAT_DRAFT_KEY;
+}
+
+function pruneDrafts(draftsByChatKey: Record<string, string>) {
+  return Object.entries(draftsByChatKey || {}).reduce<Record<string, string>>((acc, [key, value]) => {
+    const normalizedValue = String(value || '');
+    if (normalizedValue) {
+      acc[key] = normalizedValue;
+    }
+    return acc;
+  }, {});
+}
+
+function buildPersistedChatState(state: ChatState): PersistedChatState {
+  return {
+    ownerUid: state.ownerUid,
+    currentView: state.currentView,
+    selectedChatId: state.selectedChatId,
+    draftsByChatKey: pruneDrafts(state.draftsByChatKey),
+  };
+}
 
 function createMessage(role: 'user' | 'assistant', content: string, pending = false): ChatMessage {
   return {
@@ -81,14 +116,30 @@ export const useChatStore = create<ChatState>()(
       ownerUid: null,
       currentView: 'home',
       selectedChatId: null,
-      draft: '',
+      chatsLoaded: false,
+      draftsByChatKey: {},
       sending: false,
       lastError: null,
       chatsById: {},
       chatOrder: [],
       messagesByChatId: {},
       setHasHydrated: (value) => set({ hasHydrated: value }),
-      setDraft: (value) => set({ draft: value }),
+      setDraft: (value, chatId) =>
+        set((state) => {
+          const key = getDraftKey(chatId ?? state.selectedChatId);
+          const nextDrafts = { ...state.draftsByChatKey };
+          const normalizedValue = String(value || '');
+
+          if (normalizedValue) {
+            nextDrafts[key] = normalizedValue;
+          } else {
+            delete nextDrafts[key];
+          }
+
+          return {
+            draftsByChatKey: nextDrafts,
+          };
+        }),
       setSending: (value) => set({ sending: value }),
       setLastError: (value) => set({ lastError: value }),
       showHome: () => set({ currentView: 'home', lastError: null }),
@@ -128,9 +179,15 @@ export const useChatStore = create<ChatState>()(
             }
           }
 
+          const selectedChatStillExists = state.selectedChatId ? Boolean(nextById[state.selectedChatId]) : false;
+          const shouldDropInvalidSelection = state.currentView === 'thread' && state.selectedChatId && !selectedChatStillExists;
+
           return {
+            chatsLoaded: true,
             chatsById: nextById,
             chatOrder: nextOrder,
+            currentView: shouldDropInvalidSelection ? 'home' : state.currentView,
+            selectedChatId: shouldDropInvalidSelection ? null : state.selectedChatId,
           };
         }),
       upsertChat: (session) =>
@@ -155,17 +212,23 @@ export const useChatStore = create<ChatState>()(
           titled: previousSession?.titled ?? false,
         };
 
-        set((current) => ({
-          currentView: 'thread',
-          selectedChatId: chatId,
-          lastError: null,
-          draft: '',
-          messagesByChatId: {
-            ...current.messagesByChatId,
-            [chatId]: nextMessages,
-          },
-          ...upsertSession(current.chatsById, current.chatOrder, session),
-        }));
+        set((current) => {
+          const nextDrafts = { ...current.draftsByChatKey };
+          delete nextDrafts[getDraftKey(chatId)];
+          delete nextDrafts[NEW_CHAT_DRAFT_KEY];
+
+          return {
+            currentView: 'thread',
+            selectedChatId: chatId,
+            lastError: null,
+            draftsByChatKey: nextDrafts,
+            messagesByChatId: {
+              ...current.messagesByChatId,
+              [chatId]: nextMessages,
+            },
+            ...upsertSession(current.chatsById, current.chatOrder, session),
+          };
+        });
       },
       appendAssistantMessage: (chatId, content, pending = false) => {
         const text = String(content || '').trim();
@@ -222,7 +285,21 @@ export const useChatStore = create<ChatState>()(
         if (!chatId) return [];
         return get().messagesByChatId[chatId] || [];
       },
-      clearDraft: () => set({ draft: '' }),
+      getDraft: (chatId) => {
+        const key = getDraftKey(chatId ?? get().selectedChatId);
+        return get().draftsByChatKey[key] || '';
+      },
+      clearDraft: (chatId) =>
+        set((state) => {
+          const key = getDraftKey(chatId ?? state.selectedChatId);
+          if (!state.draftsByChatKey[key]) return state;
+
+          const nextDrafts = { ...state.draftsByChatKey };
+          delete nextDrafts[key];
+          return {
+            draftsByChatKey: nextDrafts,
+          };
+        }),
       clearChatMessages: (chatId) => {
         if (!chatId) return;
 
@@ -248,14 +325,18 @@ export const useChatStore = create<ChatState>()(
       resetForAuthUser: (uid) =>
         set((state) => {
           if (state.ownerUid === uid) {
-            return state;
+            return {
+              sending: false,
+              lastError: null,
+            };
           }
 
           return {
             ownerUid: uid,
             currentView: 'home',
             selectedChatId: null,
-            draft: '',
+            chatsLoaded: false,
+            draftsByChatKey: {},
             sending: false,
             lastError: null,
             chatsById: {},
@@ -266,10 +347,22 @@ export const useChatStore = create<ChatState>()(
     }),
     {
       name: 'travelmate-chat-store',
+      version: 2,
       storage: appStorage,
-      partialize: (state) => ({
-        ownerUid: state.ownerUid,
-      }),
+      migrate: (persistedState, version) => {
+        const state = (persistedState || {}) as Partial<PersistedChatState> & { draft?: string };
+
+        if (version === 2) {
+          return state;
+        }
+
+        const legacyDraft = String(state.draft || '');
+        return {
+          ...state,
+          draftsByChatKey: legacyDraft ? { [NEW_CHAT_DRAFT_KEY]: legacyDraft } : state.draftsByChatKey || {},
+        };
+      },
+      partialize: (state) => buildPersistedChatState(state),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
       },

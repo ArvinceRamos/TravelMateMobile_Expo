@@ -8,27 +8,28 @@
     "assetBundlePatterns": [
       "**/*"
     ],
-    "plugins": [
-      "expo-notifications",
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Allow TravelMate AI to access your photos so you can upload a profile picture."
-        }
-      ],
-      [
-        "expo-speech-recognition",
-        {
-          "microphonePermission": "Allow TravelMate AI to use your microphone so you can dictate travel questions.",
-          "speechRecognitionPermission": "Allow TravelMate AI to convert your speech into text for the chat composer.",
-          "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox",
-            "com.google.android.tts",
-            "com.google.android.as"
-          ]
-        }
+"plugins": [
+  "expo-notifications",
+  [
+    "expo-image-picker",
+    {
+      "photosPermission": "Allow TravelMate AI to access your photos so you can upload a profile picture."
+    }
+  ],
+  [
+    "expo-speech-recognition",
+    {
+      "microphonePermission": "Allow TravelMate AI to use your microphone so you can dictate travel questions.",
+      "speechRecognitionPermission": "Allow TravelMate AI to convert your speech into text for the chat composer.",
+      "androidSpeechServicePackages": [
+        "com.google.android.googlequicksearchbox",
+        "com.google.android.tts",
+        "com.google.android.as"
       ]
-    ],
+    }
+  ],
+  "./plugins/withGoogleSigninNoop.js"
+],
     "experiments": {
       "typedRoutes": false
     },
@@ -37,9 +38,10 @@
         "android.permission.RECORD_AUDIO"
       ],
       "package": "com.anonymous.travelmateai",
+      "googleServicesFile": "./google-services.json",
       "config": {
         "googleMaps": {
-          "apiKey": "AIzaSyD6wVPvwJgbxdYu8lHMgOVIKvOW-MTGSiY"
+          "apiKey": "AIzaSyA3BXaEb4YeOH4DywLmGmZgCiDd7XaASZc"
         }
       }
     },

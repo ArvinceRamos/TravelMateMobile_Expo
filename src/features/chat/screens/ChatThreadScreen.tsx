@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../../auth/store/auth.store';
 import { theme } from '../../../config/theme';
 import { sendChat } from '../../../services/api/apiClient';
@@ -75,7 +78,11 @@ function MessageBubble({
               pressed && !saving && saveLabel !== 'Saved' ? styles.pressed : null,
             ]}
           >
-            {saving ? <ActivityIndicator color={theme.colors.text} size="small" /> : <Text style={styles.saveButtonText}>{saveLabel}</Text>}
+            {saving ? (
+              <ActivityIndicator color={theme.colors.text} size="small" />
+            ) : (
+              <Text style={styles.saveButtonText}>{saveLabel}</Text>
+            )}
           </Pressable>
         ) : null}
       </View>
@@ -105,7 +112,7 @@ function ThinkingBubble() {
 export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   const user = useAuthStore((state) => state.user);
   const selectedChatId = useChatStore((state) => state.selectedChatId);
-  const draft = useChatStore((state) => state.draft);
+  const draft = useChatStore((state) => state.getDraft(state.selectedChatId));
   const sending = useChatStore((state) => state.sending);
   const lastError = useChatStore((state) => state.lastError);
   const chatsById = useChatStore((state) => state.chatsById);
@@ -126,7 +133,9 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   const scrollRef = useRef<ScrollView | null>(null);
   const inputRef = useRef<TextInput | null>(null);
   const draftRef = useRef(draft);
+  const insets = useSafeAreaInsets();
   const [savingMessageId, setSavingMessageId] = useState<string | null>(null);
+  const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
 
   useEffect(() => {
     draftRef.current = draft;
@@ -146,7 +155,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
       if (!spokenText) return;
 
       const existingDraft = String(draftRef.current || '').trim();
-      setDraft(existingDraft ? `${existingDraft} ${spokenText}` : spokenText);
+      setDraft(existingDraft ? `${existingDraft} ${spokenText}` : spokenText, selectedChatId);
       inputRef.current?.focus();
     },
   });
@@ -244,6 +253,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
 
     setSending(true);
     setLastError(null);
+    setLastSubmittedPrompt(prompt);
 
     let chatId = selectedChatId;
 
@@ -292,16 +302,17 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       setLastError(message);
-      if (chatId) {
-        appendAssistantMessage(chatId, 'Something went wrong. Please try again.');
-      }
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'android' ? 84 : 0}
+    >
       <View style={styles.header}>
         <Pressable onPress={onBack} style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}>
           <Text style={styles.backButtonText}>‹ Chats</Text>
@@ -333,7 +344,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
                 <Pressable
                   key={item}
                   onPress={() => {
-                    setDraft(item);
+                    setDraft(item, selectedChatId);
                     void handleSend(item);
                   }}
                   disabled={sending}
@@ -374,6 +385,29 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
       {lastError ? (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{lastError}</Text>
+          <View style={styles.errorActions}>
+            {lastSubmittedPrompt ? (
+              <Pressable
+                onPress={() => {
+                  void handleSend(lastSubmittedPrompt);
+                }}
+                disabled={sending}
+                style={({ pressed }) => [
+                  styles.errorButton,
+                  pressed && !sending ? styles.pressed : null,
+                  sending ? styles.errorButtonDisabled : null,
+                ]}
+              >
+                <Text style={styles.errorButtonText}>{sending ? 'Retrying…' : 'Try again'}</Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setLastError(null)}
+              style={({ pressed }) => [styles.errorButton, styles.errorButtonGhost, pressed ? styles.pressed : null]}
+            >
+              <Text style={styles.errorButtonText}>Dismiss</Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
 
@@ -382,16 +416,25 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
           <Text style={styles.voiceStatusEyebrow}>
             {voiceListening ? 'Voice input active' : voiceStatus === 'unsupported' ? 'Voice input unavailable' : 'Voice input'}
           </Text>
-          <Text style={styles.voiceStatusText}>{voiceHelperText}</Text>
+          <Text style={styles.voiceStatusText} numberOfLines={2}>
+            {voiceHelperText}
+          </Text>
         </View>
       ) : null}
 
-      <View style={styles.composerWrap}>
+      <View
+        style={[
+          styles.composerWrap,
+          {
+            paddingBottom: Math.max(insets.bottom, theme.spacing.sm),
+          },
+        ]}
+      >
         <TextInput
           ref={inputRef}
           multiline
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(value) => setDraft(value, selectedChatId)}
           placeholder={voiceListening ? 'Listening… speak your travel question.' : 'Ask a travel question…'}
           placeholderTextColor={theme.colors.textSecondary}
           style={styles.input}
@@ -434,7 +477,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
           </Pressable>
         </View>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -448,7 +491,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.sm,
+    paddingBottom: theme.spacing.md,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
@@ -480,13 +524,18 @@ const styles = StyleSheet.create({
   },
   messagesContent: {
     paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-    gap: theme.spacing.sm,
+    paddingTop: theme.spacing.md,
+    paddingBottom: theme.spacing.md,
+    gap: theme.spacing.md,
+    width: '100%',
+    maxWidth: theme.layout.contentMaxWidth,
+    alignSelf: 'center',
   },
   emptyState: {
     marginBottom: theme.spacing.md,
     padding: theme.spacing.lg,
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.xl,
+    ...theme.shadow.soft,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
@@ -530,17 +579,19 @@ const styles = StyleSheet.create({
   },
   messageBubble: {
     maxWidth: '88%',
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.xl,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
   },
   userBubble: {
     backgroundColor: theme.colors.primary,
+    ...theme.shadow.soft,
   },
   assistantBubble: {
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    ...theme.shadow.soft,
   },
   assistantLabel: {
     color: theme.colors.textSecondary,
@@ -552,6 +603,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
     lineHeight: 22,
+    flexShrink: 1,
   },
   messageTime: {
     color: theme.colors.textSecondary,
@@ -620,16 +672,44 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.sm,
     lineHeight: 20,
   },
-  voiceStatusCard: {
-    marginHorizontal: theme.spacing.lg,
+  errorActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
     marginTop: theme.spacing.sm,
+  },
+  errorButton: {
+    minHeight: 36,
     borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: theme.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorButtonGhost: {
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
   },
+  errorButtonDisabled: {
+    opacity: 0.7,
+  },
+  errorButtonText: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.sm,
+    fontWeight: '700',
+  },
+voiceStatusCard: {
+  marginHorizontal: theme.spacing.lg,
+  marginTop: 4,
+  marginBottom: 4,
+  borderRadius: theme.radius.md,
+  borderWidth: 1,
+  borderColor: theme.colors.border,
+  backgroundColor: theme.colors.surface,
+  paddingHorizontal: theme.spacing.md,
+  paddingVertical: theme.spacing.sm,
+},
   voiceStatusCardError: {
     borderColor: theme.colors.warning,
     backgroundColor: 'rgba(246, 196, 83, 0.10)',
@@ -638,36 +718,37 @@ const styles = StyleSheet.create({
     color: theme.colors.primary,
     fontSize: theme.fontSize.sm,
     fontWeight: '700',
-    marginBottom: theme.spacing.xs,
     textTransform: 'uppercase',
+    marginBottom: 4,
   },
   voiceStatusText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+    lineHeight: 18,
   },
   composerWrap: {
     flexDirection: 'row',
     alignItems: 'flex-end',
+    flexShrink: 0,
     gap: theme.spacing.sm,
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.sm,
-    paddingBottom: theme.spacing.lg,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.background,
   },
   input: {
     flex: 1,
-    minHeight: 52,
-    maxHeight: 136,
-    borderRadius: theme.radius.lg,
+    minHeight: 48,
+    maxHeight: 132,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
     color: theme.colors.text,
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: 14,
+    paddingTop: theme.spacing.sm,
+    paddingBottom: theme.spacing.sm,
     fontSize: theme.fontSize.md,
     lineHeight: 22,
   },
@@ -677,9 +758,9 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   voiceButton: {
-    width: 52,
-    height: 52,
-    borderRadius: theme.radius.lg,
+    width: 50,
+    height: 50,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
@@ -699,9 +780,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sendButton: {
-    minWidth: 76,
-    height: 52,
-    borderRadius: theme.radius.lg,
+    minWidth: 84,
+    height: 50,
+    borderRadius: theme.radius.xl,
     backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

@@ -80,6 +80,7 @@ export default function ItineraryCard({
         </View>
       ) : null}
 
+      <Text style={styles.promptLabel}>Request</Text>
       <Text style={styles.prompt} numberOfLines={2}>
         {item.prompt || 'Saved from travel chat'}
       </Text>
@@ -92,15 +93,16 @@ export default function ItineraryCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: theme.radius.lg,
+    borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.md,
+    padding: theme.spacing.lg,
     gap: theme.spacing.sm,
+    ...theme.shadow.soft,
   },
   cardSelected: {
-    borderColor: theme.colors.primary,
+    borderColor: theme.colors.borderStrong,
     backgroundColor: theme.colors.surfaceSoft,
   },
   headerRow: {
@@ -113,19 +115,21 @@ const styles = StyleSheet.create({
     flex: 1,
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
-    fontWeight: '700',
+    fontWeight: '800',
     lineHeight: 22,
   },
   badge: {
-    borderRadius: theme.radius.md,
-    backgroundColor: theme.colors.primary,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: 6,
   },
   badgeText: {
     color: theme.colors.text,
     fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   metaRow: {
     flexDirection: 'row',
@@ -133,17 +137,24 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   metaChip: {
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.pill,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 6,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: 7,
   },
   metaChipText: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.sm,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  promptLabel: {
+    color: theme.colors.primary,
+    fontSize: theme.fontSize.xs,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
   },
   prompt: {
     color: theme.colors.textSecondary,
@@ -156,6 +167,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.84,
   },
 });

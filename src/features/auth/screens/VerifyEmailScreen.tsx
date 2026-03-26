@@ -19,7 +19,9 @@ export default function VerifyEmailScreen() {
   const setScreenMode = useAuthStore((state) => state.setScreenMode);
   const clearSignupDraft = useAuthStore((state) => state.clearSignupDraft);
 
-  const [infoMessage, setInfoMessage] = useState('We sent a verification email. Check inbox or spam, then return here.');
+  const [infoMessage, setInfoMessage] = useState(
+    'We sent a verification email. Check inbox or spam, then return here.',
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [resending, setResending] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -40,7 +42,9 @@ export default function VerifyEmailScreen() {
         return;
       }
 
-      setInfoMessage('Still waiting for verification. Open the link from your email, then tap refresh again.');
+      setInfoMessage(
+        'Still waiting for verification. Open the link from your email, then tap refresh again.',
+      );
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Could not refresh verification status.');
     } finally {
@@ -79,11 +83,15 @@ export default function VerifyEmailScreen() {
 
   return (
     <AuthScaffold
+      variant="form"
       eyebrow="Phase 5 Auth"
       title="Verify your email"
       subtitle="Your account exists, but TravelMate AI should only continue after your email is verified."
     >
-      <InfoNotice message={infoMessage} tone={infoMessage.includes('successfully') ? 'success' : 'neutral'} />
+      <InfoNotice
+        message={infoMessage}
+        tone={infoMessage.includes('successfully') ? 'success' : 'neutral'}
+      />
       <ErrorNotice message={authError} />
 
       <FormField
@@ -100,9 +108,21 @@ export default function VerifyEmailScreen() {
         <Text style={styles.stepItem}>3. Return here and refresh status.</Text>
       </View>
 
-      <PrimaryButton label="I verified my email" onPress={handleRefreshStatus} loading={refreshing} />
-      <SecondaryButton label="Resend verification email" onPress={handleResend} disabled={resending || loggingOut} />
-      <SecondaryButton label="Back to login" onPress={handleBackToLogin} disabled={refreshing || resending || loggingOut} />
+      <PrimaryButton
+        label="I verified my email"
+        onPress={handleRefreshStatus}
+        loading={refreshing}
+      />
+      <SecondaryButton
+        label="Resend verification email"
+        onPress={handleResend}
+        disabled={resending || loggingOut}
+      />
+      <SecondaryButton
+        label="Back to login"
+        onPress={handleBackToLogin}
+        disabled={refreshing || resending || loggingOut}
+      />
     </AuthScaffold>
   );
 }

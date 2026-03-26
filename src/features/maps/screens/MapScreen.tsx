@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import AppScreen from '../../../components/common/AppScreen';
 import { theme } from '../../../config/theme';
@@ -30,6 +30,7 @@ const DEFAULT_REGION = {
 };
 
 type PreviewStopRecord = Record<string, unknown>;
+type PreviewAnchorRecord = Record<string, unknown>;
 
 type ResolvedStop = {
   id: string;
@@ -38,6 +39,7 @@ type ResolvedStop = {
   label: string;
   baseQuery: string;
   isStructured: boolean;
+  placeId?: string | null;
   location: LatLng;
 };
 
@@ -48,10 +50,19 @@ type StopCandidate = {
   label: string;
   baseQuery: string;
   isStructured: boolean;
+  placeId?: string | null;
   area?: string;
   city?: string;
   country?: string;
   location?: LatLng | null;
+};
+
+type ActiveMapSource = {
+  kind: 'itinerary' | 'preview' | 'none';
+  label: string;
+  text: string;
+  anchor: PreviewAnchorRecord | null;
+  stops: StopCandidate[];
 };
 
 function toRegion(points: LatLng[]) {
@@ -78,8 +89,17 @@ function dayFromStop(stop: PreviewStopRecord): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function orderFromStop(stop: PreviewStopRecord, fallbackIndex: number): number | null {
+  const raw = Number(stop.order ?? stop.stopOrder ?? stop.sequence ?? fallbackIndex + 1);
+  return Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 function labelFromStop(stop: PreviewStopRecord): string {
-  const candidates = [stop.label, stop.name, stop.query, stop.placeName, stop.title];
+  const candidates = [stop.label, stop.name, stop.placeName, stop.title, stop.query];
   const match = candidates.find((value) => typeof value === 'string' && String(value).trim());
   return String(match || '').trim();
 }
@@ -94,62 +114,104 @@ function stopLocationFromRecord(stop: PreviewStopRecord): LatLng | null {
   return { lat, lng };
 }
 
-function anchorLabelFromPreview(
-  preview: { anchor?: Record<string, unknown> | null; cleanReply?: string } | null,
-  itinerary: {
-    title?: string | null;
-    text?: string | null;
-    anchor?: Record<string, unknown> | null;
-  } | null,
-) {
-  const previewAnchor = preview?.anchor;
-  const itineraryAnchor = itinerary?.anchor;
+function anchorLocationFromRecord(anchor: PreviewAnchorRecord | null | undefined): LatLng | null {
+  if (!anchor || typeof anchor !== 'object') return null;
 
+  const location = anchor.location;
+  if (!location || typeof location !== 'object') return null;
+
+  const lat = Number((location as { lat?: unknown; latitude?: unknown }).lat ?? (location as { latitude?: unknown }).latitude);
+  const lng = Number((location as { lng?: unknown; longitude?: unknown }).lng ?? (location as { longitude?: unknown }).longitude);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+}
+
+function buildAnchorLabel(
+  sourceAnchor: PreviewAnchorRecord | null,
+  sourceLabel: string,
+  sourceText: string,
+) {
   const candidates = [
-    previewAnchor?.query,
-    previewAnchor?.label,
-    previewAnchor?.name,
-    previewAnchor?.title,
-    itineraryAnchor?.query,
-    itineraryAnchor?.label,
-    itineraryAnchor?.name,
-    itineraryAnchor?.title,
-    itinerary?.title,
+    sourceAnchor?.query,
+    sourceAnchor?.label,
+    sourceAnchor?.name,
+    sourceAnchor?.title,
+    sourceLabel,
   ];
 
   const direct = candidates.find((value) => typeof value === 'string' && String(value).trim());
   if (direct) return String(direct).trim();
 
-  if (itinerary) {
-    const derived = deriveAnchorLabel(itinerary);
-    if (derived) return derived;
-  }
-
-  if (preview?.cleanReply) {
-    const derived = deriveAnchorLabel({ title: '', text: preview.cleanReply });
+  if (sourceText) {
+    const derived = deriveAnchorLabel({ title: sourceLabel || '', text: sourceText });
     if (derived) return derived;
   }
 
   return '';
 }
 
-function buildStopQueries(stop: StopCandidate & {
-  area?: string;
-  city?: string;
-  country?: string;
-}, anchorLabel: string): string[] {
+function normalizeStructuredStops(
+  rows: PreviewStopRecord[],
+  sourceAnchor: PreviewAnchorRecord | null,
+): StopCandidate[] {
+  const anchorCity = stringValue(sourceAnchor?.city);
+  const anchorCountry = stringValue(sourceAnchor?.country);
+  const anchorQuery = stringValue(sourceAnchor?.query);
+
+  return rows
+    .map((stop: PreviewStopRecord, index: number): StopCandidate | null => {
+      const row = (stop || {}) as PreviewStopRecord;
+      const label = labelFromStop(row);
+      const location = stopLocationFromRecord(row);
+      const area = stringValue(row.area);
+      const city = stringValue(row.city) || anchorCity;
+      const country = stringValue(row.country) || anchorCountry;
+      const placeId = stringValue(row.placeId) || null;
+      const day = dayFromStop(row);
+      const order = orderFromStop(row, index);
+
+      const fallbackParts = [label, area, city, country].filter(Boolean);
+      const query = stringValue(row.query) || fallbackParts.join(', ') || anchorQuery;
+      const isStructured = Boolean(
+        row.isStructured ||
+          row.isExact ||
+          location ||
+          placeId ||
+          query ||
+          (label && city && country),
+      );
+
+      if (!label) return null;
+
+      return {
+        id: String(row.id || `${day || 'no-day'}-${order || index + 1}-${placeId || query || label}`),
+        day,
+        order,
+        label,
+        baseQuery: query,
+        isStructured,
+        placeId,
+        area,
+        city,
+        country,
+        location,
+      };
+    })
+    .filter(Boolean) as StopCandidate[];
+}
+
+function buildStopQueries(stop: StopCandidate, anchorLabel: string): string[] {
   const label = String(stop.label || '').trim();
   const area = String(stop.area || '').trim();
   const city = String(stop.city || '').trim();
   const country = String(stop.country || '').trim();
-  const base = String(stop.baseQuery || label || '').trim();
-
-  if (!label && !base) return [];
+  const base = String(stop.baseQuery || '').trim();
 
   const values = [
+    base,
     [label, area, city, country].filter(Boolean).join(', '),
     [label, city, country].filter(Boolean).join(', '),
-    base,
     anchorLabel ? `${label}, ${anchorLabel}` : '',
     label,
   ].filter(Boolean);
@@ -161,6 +223,7 @@ function buildResolvedStopKey(stop: {
   id?: string | null;
   day?: number | null;
   order?: number | null;
+  placeId?: string | null;
   baseQuery?: string | null;
   location: LatLng;
 }) {
@@ -168,10 +231,23 @@ function buildResolvedStopKey(stop: {
     stop.id || 'resolved',
     stop.day ?? 'no-day',
     stop.order ?? 'no-order',
+    stop.placeId || 'no-place-id',
     stop.baseQuery || 'no-query',
     stop.location.lat.toFixed(5),
     stop.location.lng.toFixed(5),
   ].join(':');
+}
+
+function sortStops<T extends { day?: number | null; order?: number | null }>(rows: T[]) {
+  return [...rows].sort((a, b) => {
+    const dayA = typeof a.day === 'number' ? a.day : Number.MAX_SAFE_INTEGER;
+    const dayB = typeof b.day === 'number' ? b.day : Number.MAX_SAFE_INTEGER;
+    if (dayA !== dayB) return dayA - dayB;
+
+    const orderA = typeof a.order === 'number' ? a.order : Number.MAX_SAFE_INTEGER;
+    const orderB = typeof b.order === 'number' ? b.order : Number.MAX_SAFE_INTEGER;
+    return orderA - orderB;
+  });
 }
 
 export default function MapScreen() {
@@ -204,102 +280,94 @@ export default function MapScreen() {
   const [stopsError, setStopsError] = useState<string | null>(null);
   const [selectedDay, setSelectedDay] = useState<number | 'all'>('all');
   const [anchorCenter, setAnchorCenter] = useState<LatLng | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const [showTileLoadWarning, setShowTileLoadWarning] = useState(false);
 
   const mapsKeyStatus = getMapsApiKeyStatus();
 
-  const itineraryLabel = useMemo(() => {
-    if (itinerary) return itinerary.title;
-    if (preview?.anchor) return anchorLabelFromPreview(preview, itinerary);
-    return '';
+  const activeMapSource = useMemo<ActiveMapSource>(() => {
+    const itineraryStopsRaw = Array.isArray(itinerary?.mapStops) ? (itinerary.mapStops as PreviewStopRecord[]) : [];
+    if (itinerary && itineraryStopsRaw.length > 0) {
+      return {
+        kind: 'itinerary',
+        label: itinerary.title || '',
+        text: itinerary.text || '',
+        anchor: itinerary.anchor && typeof itinerary.anchor === 'object' ? (itinerary.anchor as PreviewAnchorRecord) : null,
+        stops: sortStops(normalizeStructuredStops(itineraryStopsRaw, itinerary.anchor as PreviewAnchorRecord | null)),
+      };
+    }
+
+    const previewStopsRaw =
+      preview && Array.isArray(preview.stops) ? (preview.stops as PreviewStopRecord[]) : [];
+
+    if (preview && previewStopsRaw.length > 0) {
+      const previewAnchor =
+        preview.anchor && typeof preview.anchor === 'object'
+          ? (preview.anchor as PreviewAnchorRecord)
+          : null;
+
+      return {
+        kind: 'preview',
+        label: '',
+        text: preview.cleanReply || '',
+        anchor: previewAnchor,
+        stops: sortStops(normalizeStructuredStops(previewStopsRaw, previewAnchor)),
+      };
+    }
+
+    if (itinerary?.text) {
+      const parsed = parseItineraryStops(itinerary.text);
+      return {
+        kind: 'itinerary',
+        label: itinerary.title || '',
+        text: itinerary.text,
+        anchor: itinerary.anchor && typeof itinerary.anchor === 'object' ? (itinerary.anchor as PreviewAnchorRecord) : null,
+        stops: parsed.days.flatMap((day) =>
+          day.candidates.map((candidate, index) => ({
+            id: `${day.day}-${index}-${candidate}`,
+            day: day.day,
+            order: index + 1,
+            label: candidate,
+            baseQuery: candidate,
+            isStructured: false,
+            placeId: null,
+            location: null,
+          })),
+        ),
+      };
+    }
+
+    return {
+      kind: 'none',
+      label: '',
+      text: preview?.cleanReply || '',
+      anchor: preview?.anchor && typeof preview.anchor === 'object' ? (preview.anchor as PreviewAnchorRecord) : null,
+      stops: [],
+    };
   }, [itinerary, preview]);
 
-  const anchorLabel = useMemo(() => anchorLabelFromPreview(preview, itinerary), [itinerary, preview]);
+  const itineraryLabel = useMemo(() => activeMapSource.label, [activeMapSource.label]);
 
-const previewStops = useMemo<StopCandidate[]>(() => {
-  const previewData = preview as
-    | {
-        mapStops?: PreviewStopRecord[];
-        stops?: PreviewStopRecord[];
-      }
-    | null
-    | undefined;
-
-  const itineraryData = itinerary as
-    | {
-        mapStops?: PreviewStopRecord[] | null;
-      }
-    | null
-    | undefined;
-
-  const fromStructured: PreviewStopRecord[] = Array.isArray(previewData?.mapStops)
-    ? previewData.mapStops
-    : Array.isArray(itineraryData?.mapStops)
-      ? itineraryData.mapStops
-      : Array.isArray(previewData?.stops)
-        ? previewData.stops
-        : [];
-
-  if (fromStructured.length > 0) {
-    return fromStructured
-      .map((stop: PreviewStopRecord, index: number): StopCandidate => {
-        const row = (stop || {}) as PreviewStopRecord;
-        const label = labelFromStop(row);
-        const location = stopLocationFromRecord(row);
-
-        const area = String(row.area || '').trim();
-        const city = String(row.city || '').trim();
-        const country = String(row.country || '').trim();
-        const rawOrder = Number(row.order);
-        const order = Number.isFinite(rawOrder) && rawOrder > 0 ? rawOrder : null;
-
-        const strongQuery = [label, area, city, country].filter(Boolean).join(', ');
-        const mediumQuery = [label, city, country].filter(Boolean).join(', ');
-
-        const baseQuery = String(
-          row.query ||
-            strongQuery ||
-            mediumQuery ||
-            label,
-        ).trim();
-
-        const isStructured = Boolean(
-          row.isStructured ||
-            row.isExact ||
-            location ||
-            (label && city && country),
-        );
-
-        return {
-          id: String(row.id || `${dayFromStop(row) || 'no-day'}-${order || index}-${baseQuery || label || index}`),
-          day: dayFromStop(row),
-          order,
-          label,
-          baseQuery,
-          isStructured,
-          area,
-          city,
-          country,
-          location,
-        };
-      })
-      .filter((item: StopCandidate) => Boolean(item.label));
-  }
-
-  if (!itinerary?.text) return [];
-
-  const parsed = parseItineraryStops(itinerary.text);
-  return parsed.days.flatMap((day) =>
-    day.candidates.map((candidate, index) => ({
-      id: `${day.day}-${index}-${candidate}`,
-      day: day.day,
-      order: index + 1,
-      label: candidate,
-      baseQuery: candidate,
-      isStructured: false,
-      location: null,
-    })),
+  const anchorLabel = useMemo(
+    () => buildAnchorLabel(activeMapSource.anchor, activeMapSource.label, activeMapSource.text),
+    [activeMapSource.anchor, activeMapSource.label, activeMapSource.text],
   );
-}, [itinerary, preview]);
+
+  const previewStops = useMemo<StopCandidate[]>(() => activeMapSource.stops, [activeMapSource.stops]);
+
+  useEffect(() => {
+    if (!mapReady || mapLoaded || !mapsKeyStatus.available) {
+      setShowTileLoadWarning(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setShowTileLoadWarning(true);
+    }, 4000);
+
+    return () => clearTimeout(timer);
+  }, [mapLoaded, mapReady, mapsKeyStatus.available]);
 
   const availableDays = useMemo(() => {
     const values = new Set<number>();
@@ -310,14 +378,9 @@ const previewStops = useMemo<StopCandidate[]>(() => {
   }, [previewStops]);
 
   const visibleStops = useMemo(() => {
-    return resolvedStops.filter((item) => (selectedDay === 'all' ? true : item.day === selectedDay));
+    const filtered = resolvedStops.filter((item) => (selectedDay === 'all' ? true : item.day === selectedDay));
+    return sortStops(filtered);
   }, [resolvedStops, selectedDay]);
-
-  const routePoints = useMemo(() => {
-    if (routeResult?.polyline?.length) return routeResult.polyline;
-    if (visibleStops.length > 0) return visibleStops.map((item) => item.location);
-    return [originPlace?.location, destinationPlace?.location].filter(Boolean) as LatLng[];
-  }, [destinationPlace?.location, originPlace?.location, routeResult?.polyline, visibleStops]);
 
   useEffect(() => {
     if (selectedDay === 'all') return;
@@ -334,9 +397,19 @@ const previewStops = useMemo<StopCandidate[]>(() => {
   useEffect(() => {
     let cancelled = false;
 
+    const exactAnchorLocation = anchorLocationFromRecord(activeMapSource.anchor);
+    if (exactAnchorLocation) {
+      setAnchorCenter(exactAnchorLocation);
+      return () => {
+        cancelled = true;
+      };
+    }
+
     if (!anchorLabel) {
       setAnchorCenter(null);
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     resolvePlace({
@@ -356,7 +429,7 @@ const previewStops = useMemo<StopCandidate[]>(() => {
     return () => {
       cancelled = true;
     };
-  }, [anchorLabel, currentLocation?.location, originPlace?.location]);
+  }, [activeMapSource.anchor, anchorLabel, currentLocation?.location, originPlace?.location]);
 
   const handleUseCurrentLocation = useCallback(async () => {
     setLoadingLocation(true);
@@ -500,6 +573,7 @@ const previewStops = useMemo<StopCandidate[]>(() => {
             label: stop.label,
             baseQuery: stop.baseQuery,
             isStructured: stop.isStructured,
+            placeId: stop.placeId || null,
             location: stop.location,
           } satisfies ResolvedStop;
 
@@ -511,26 +585,46 @@ const previewStops = useMemo<StopCandidate[]>(() => {
           continue;
         }
 
-        const queries = buildStopQueries(stop, anchorLabel);
         let matched: ResolvedPlace | null = null;
 
-        for (const query of queries) {
+        if (stop.placeId) {
           try {
-            const resolved = await resolvePlace({
-              query,
+            const resolvedByPlaceId = await resolvePlace({
+              placeId: stop.placeId,
+              query: stop.baseQuery || stop.label,
               bias: center,
-              restrictToCircle: true,
-              radiusMeters: 50000,
+              restrictToCircle: false,
             });
 
-            if (center && approxDistanceKm(resolved.location, center) > 150) {
-              continue;
+            if (!center || approxDistanceKm(resolvedByPlaceId.location, center) <= 150) {
+              matched = resolvedByPlaceId;
             }
-
-            matched = resolved;
-            break;
           } catch {
-            // keep trying fallback queries
+            matched = null;
+          }
+        }
+
+        if (!matched) {
+          const queries = buildStopQueries(stop, anchorLabel);
+
+          for (const query of queries) {
+            try {
+              const resolved = await resolvePlace({
+                query,
+                bias: center,
+                restrictToCircle: true,
+                radiusMeters: 50000,
+              });
+
+              if (center && approxDistanceKm(resolved.location, center) > 150) {
+                continue;
+              }
+
+              matched = resolved;
+              break;
+            } catch {
+              // keep trying fallback queries
+            }
           }
         }
 
@@ -546,6 +640,7 @@ const previewStops = useMemo<StopCandidate[]>(() => {
           label: stop.label,
           baseQuery: stop.baseQuery,
           isStructured: stop.isStructured,
+          placeId: stop.placeId || null,
           location: matched.location,
         } satisfies ResolvedStop;
 
@@ -557,19 +652,21 @@ const previewStops = useMemo<StopCandidate[]>(() => {
       }
 
       if (requestId !== stopRequestIdRef.current) return;
-      setResolvedStops(results);
+
+      const sortedResults = sortStops(results);
+      setResolvedStops(sortedResults);
       setStopsLoading(false);
 
-      if (!results.length) {
+      if (!sortedResults.length) {
         setStopsError('Could not map itinerary stops yet. Open the itinerary and try a more specific route query.');
       } else if (failedCount > 0) {
-        setStopsError(`Mapped ${results.length} stop${results.length > 1 ? 's' : ''}. Skipped ${failedCount} stop${failedCount > 1 ? 's' : ''} that were too vague to place safely.`);
+        setStopsError(`Mapped ${sortedResults.length} stop${sortedResults.length > 1 ? 's' : ''}. Skipped ${failedCount} stop${failedCount > 1 ? 's' : ''} that were too vague to place safely.`);
       } else {
         setStopsError(null);
       }
 
-      if (results.length) {
-        focusMap(results.map((item) => item.location));
+      if (sortedResults.length) {
+        focusMap(sortedResults.map((item) => item.location));
       }
     })().catch((error) => {
       if (requestId !== stopRequestIdRef.current) return;
@@ -578,6 +675,8 @@ const previewStops = useMemo<StopCandidate[]>(() => {
       setStopsLoading(false);
     });
   }, [anchorCenter, anchorLabel, currentLocation?.location, focusMap, originPlace?.location, previewStops]);
+
+  const showItineraryPolyline = visibleStops.length > 1;
 
   return (
     <AppScreen>
@@ -597,10 +696,27 @@ const previewStops = useMemo<StopCandidate[]>(() => {
               Missing EXPO_PUBLIC_GOOGLE_MAPS_API_KEY. Add the same Google Maps key used by the web app, then restart Expo.
             </Text>
           ) : null}
+          {showTileLoadWarning ? (
+            <Text style={styles.warningText}>
+              Map SDK started, but the base tiles still did not load. This usually points to a Google Cloud key restriction mismatch for Maps SDK for Android, not a React Native layout issue.
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.mapCard}>
-          <MapView ref={mapRef} style={styles.map} initialRegion={DEFAULT_REGION}>
+          <MapView
+            ref={mapRef}
+            provider={PROVIDER_GOOGLE}
+            style={styles.map}
+            initialRegion={DEFAULT_REGION}
+            mapType="standard"
+            loadingEnabled
+            onMapReady={() => setMapReady(true)}
+            onMapLoaded={() => {
+              setMapLoaded(true);
+              setShowTileLoadWarning(false);
+            }}
+          >
             {originPlace?.location ? (
               <Marker coordinate={{ latitude: originPlace.location.lat, longitude: originPlace.location.lng }} title="Origin" pinColor="#3DD598" />
             ) : null}
@@ -615,10 +731,10 @@ const previewStops = useMemo<StopCandidate[]>(() => {
                 description={stop.day ? `Day ${stop.day}` : 'Itinerary stop'}
               />
             ))}
-            {routeResult?.polyline?.length ? (
-              <Polyline coordinates={routeResult.polyline.map((point) => ({ latitude: point.lat, longitude: point.lng }))} strokeWidth={4} strokeColor="#4DA3FF" />
-            ) : visibleStops.length > 1 ? (
+            {showItineraryPolyline ? (
               <Polyline coordinates={visibleStops.map((point) => ({ latitude: point.location.lat, longitude: point.location.lng }))} strokeWidth={3} strokeColor="#F6C453" />
+            ) : routeResult?.polyline?.length ? (
+              <Polyline coordinates={routeResult.polyline.map((point) => ({ latitude: point.lat, longitude: point.lng }))} strokeWidth={4} strokeColor="#4DA3FF" />
             ) : null}
           </MapView>
         </View>
@@ -687,7 +803,7 @@ const previewStops = useMemo<StopCandidate[]>(() => {
               <Text style={styles.metaText}>
                 {itineraryLabel
                   ? `Showing map context for ${itineraryLabel}.`
-                  : preview?.cleanReply
+                  : activeMapSource.kind === 'preview'
                     ? 'Using map stop data from the latest chat reply.'
                     : 'No itinerary or map preview is active right now.'}
               </Text>
@@ -739,14 +855,18 @@ const styles = StyleSheet.create({
   container: {
     padding: theme.spacing.lg,
     gap: theme.spacing.lg,
+    width: '100%',
+    maxWidth: theme.layout.contentMaxWidth,
+    alignSelf: 'center',
   },
   heroCard: {
     borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.xl,
     gap: theme.spacing.sm,
+    ...theme.shadow.card,
   },
   mapCard: {
     borderRadius: theme.radius.xl,
@@ -754,6 +874,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
+    ...theme.shadow.card,
   },
   map: {
     width: '100%',
@@ -762,7 +883,7 @@ const styles = StyleSheet.create({
   eyebrow: {
     color: theme.colors.primary,
     fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
@@ -783,6 +904,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.lg,
     gap: theme.spacing.md,
+    ...theme.shadow.card,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -793,7 +915,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.lg,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   metaText: {
     color: theme.colors.textSecondary,
@@ -816,7 +938,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     minHeight: 40,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -829,7 +951,7 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     minHeight: 38,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
@@ -866,6 +988,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.84,
   },
 });

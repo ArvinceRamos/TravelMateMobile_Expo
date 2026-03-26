@@ -95,6 +95,8 @@ async function postJson<T>(endpoint: string, payload: unknown): Promise<T> {
     ...authHeaders,
   };
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
   let response: Response;
 
   try {
@@ -102,23 +104,37 @@ async function postJson<T>(endpoint: string, payload: unknown): Promise<T> {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === 'AbortError') {
+      throw new Error('The request took too long. Please check your connection and try again.');
+    }
+
     throw new Error(
-      'Backend unreachable. Check the Expo network connection and EXPO_PUBLIC_API_BASE_URL.',
+      'Backend unreachable. Check your connection and EXPO_PUBLIC_API_BASE_URL, then try again.',
     );
+  } finally {
+    clearTimeout(timeout);
   }
 
   const { json, text } = await readBodySafe(response);
 
   if (!response.ok) {
     const errorJson = json as { error?: string; message?: string } | null;
-
     const message =
       errorJson?.error ||
       errorJson?.message ||
       text ||
       `Request failed (${response.status})`;
+
+    if (response.status === 401 || response.status === 403) {
+      throw new Error('Your session expired or access was denied. Please sign in again, then retry.');
+    }
+
+    if (response.status >= 500) {
+      throw new Error('TravelMate could not reach the server cleanly. Please try again in a moment.');
+    }
 
     throw new Error(message);
   }

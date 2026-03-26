@@ -1,9 +1,14 @@
 import React, { useEffect } from 'react';
-import { onIdTokenChanged } from 'firebase/auth';
+import { onIdTokenChanged, type User } from 'firebase/auth';
 import { auth } from '../../../config/firebase';
 import { useAuthStore } from '../store/auth.store';
 import { useChatStore } from '../../../store/chat.store';
 import { useSettingsStore } from '../../../store/settings.store';
+
+function hasPasswordProvider(user: User | null | undefined) {
+  const providers = Array.isArray(user?.providerData) ? user.providerData : [];
+  return providers.some((item) => item?.providerId === 'password');
+}
 
 export default function AuthBootstrap() {
   const setLoading = useAuthStore((state) => state.setLoading);
@@ -13,10 +18,11 @@ export default function AuthBootstrap() {
   const setError = useAuthStore((state) => state.setError);
   const resetForAuthUser = useChatStore((state) => state.resetForAuthUser);
   const resetSettingsForAuthUser = useSettingsStore((state) => state.resetForAuthUser);
+  const chatHasHydrated = useChatStore((state) => state.hasHydrated);
   const settingsHasHydrated = useSettingsStore((state) => state.hasHydrated);
 
   useEffect(() => {
-    if (!settingsHasHydrated) return;
+    if (!chatHasHydrated || !settingsHasHydrated) return;
 
     setLoading();
 
@@ -33,7 +39,7 @@ export default function AuthBootstrap() {
         resetForAuthUser(user.uid);
         resetSettingsForAuthUser(user.uid);
 
-        if (!user.emailVerified) {
+        if (hasPasswordProvider(user) && !user.emailVerified) {
           setNeedsEmailVerification(user);
           return;
         }
@@ -47,6 +53,7 @@ export default function AuthBootstrap() {
 
     return unsubscribe;
   }, [
+    chatHasHydrated,
     resetForAuthUser,
     resetSettingsForAuthUser,
     setError,

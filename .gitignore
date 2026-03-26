@@ -2,3 +2,7 @@ node_modules/
 .expo/
 dist/
 web-build/
+.env
+*.zip
+google-services.json
+android/app/google-services.json

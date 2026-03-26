@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AppScreen from '../../../components/common/AppScreen';
 import { theme } from '../../../config/theme';
@@ -23,6 +23,7 @@ export default function SavedItinerariesScreen() {
   const deleteItinerary = useItineraryStore((state) => state.deleteItinerary);
   const clearError = useItineraryStore((state) => state.clearError);
   const setActiveItinerary = useMapStore((state) => state.setActiveItinerary);
+  const [retryKey, setRetryKey] = useState(0);
 
   const itineraries = useMemo(() => {
     return itineraryOrder
@@ -53,7 +54,7 @@ export default function SavedItinerariesScreen() {
     );
 
     return unsubscribe;
-  }, [hydrateItineraries, setError, setLoading, user?.uid]);
+  }, [hydrateItineraries, retryKey, setError, setLoading, user?.uid]);
 
   if (selectedItinerary) {
     return (
@@ -82,9 +83,20 @@ export default function SavedItinerariesScreen() {
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle}>Unable to load saved itineraries</Text>
             <Text style={styles.errorText}>{error}</Text>
-            <Pressable onPress={clearError} style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}>
-              <Text style={styles.secondaryButtonText}>Dismiss</Text>
-            </Pressable>
+            <View style={styles.errorActions}>
+              <Pressable
+                onPress={() => {
+                  clearError();
+                  setRetryKey((value) => value + 1);
+                }}
+                style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}
+              >
+                <Text style={styles.secondaryButtonText}>Try again</Text>
+              </Pressable>
+              <Pressable onPress={clearError} style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}>
+                <Text style={styles.secondaryButtonText}>Dismiss</Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -138,8 +150,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.xl,
     gap: theme.spacing.sm,
+    ...theme.shadow.card,
   },
   eyebrow: {
     color: theme.colors.primary,
@@ -150,8 +163,8 @@ const styles = StyleSheet.create({
   },
   title: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.xxl,
-    fontWeight: '700',
+    fontSize: theme.fontSize.xl,
+    fontWeight: '800',
   },
   subtitle: {
     color: theme.colors.textSecondary,
@@ -175,7 +188,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.lg,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   metaText: {
     color: theme.colors.textSecondary,
@@ -218,10 +231,15 @@ const styles = StyleSheet.create({
     fontSize: theme.fontSize.sm,
     lineHeight: 20,
   },
+  errorActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: theme.spacing.sm,
+  },
   secondaryButton: {
     alignSelf: 'flex-start',
     minHeight: 38,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     paddingHorizontal: theme.spacing.md,

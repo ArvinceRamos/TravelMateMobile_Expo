@@ -1,12 +1,20 @@
 import React from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { theme } from '../../config/theme';
 
-export default function AppScreen({ children }: { children: ReactNode }) {
+const DEFAULT_EDGES: Edge[] = ['top', 'left', 'right'];
+
+export default function AppScreen({
+  children,
+  edges = DEFAULT_EDGES,
+}: {
+  children: ReactNode;
+  edges?: Edge[];
+}) {
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+    <SafeAreaView edges={edges} style={styles.safeArea}>
       <View style={styles.content}>{children}</View>
     </SafeAreaView>
   );

@@ -214,7 +214,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.sm,
+    paddingBottom: theme.spacing.md,
+    backgroundColor: theme.colors.background,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
@@ -225,7 +226,7 @@ const styles = StyleSheet.create({
   backButtonText: {
     color: theme.colors.primary,
     fontSize: theme.fontSize.md,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   headerActions: {
     flexDirection: 'row',
@@ -237,7 +238,7 @@ const styles = StyleSheet.create({
   reminderButton: {
     minWidth: 130,
     minHeight: 40,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -254,7 +255,7 @@ const styles = StyleSheet.create({
   mapButton: {
     minWidth: 110,
     minHeight: 40,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
@@ -270,7 +271,7 @@ const styles = StyleSheet.create({
   deleteButton: {
     minWidth: 92,
     minHeight: 40,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.lg,
     backgroundColor: theme.colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
@@ -287,14 +288,18 @@ const styles = StyleSheet.create({
   content: {
     padding: theme.spacing.lg,
     gap: theme.spacing.lg,
+    width: '100%',
+    maxWidth: theme.layout.contentMaxWidth,
+    alignSelf: 'center',
   },
   heroCard: {
     borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.xl,
     gap: theme.spacing.md,
+    ...theme.shadow.card,
   },
   title: {
     color: theme.colors.text,
@@ -343,6 +348,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
     padding: theme.spacing.lg,
     gap: theme.spacing.md,
+    ...theme.shadow.card,
   },
   sectionTitle: {
     color: theme.colors.text,

@@ -1,14 +1,25 @@
 import {
   createUserWithEmailAndPassword,
   fetchSignInMethodsForEmail,
+  getAdditionalUserInfo,
+  GoogleAuthProvider,
   reload,
   sendEmailVerification,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
   type User,
 } from 'firebase/auth';
-import { auth } from '../../../config/firebase';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  GoogleSignin,
+  isErrorWithCode,
+  isSuccessResponse,
+  statusCodes,
+} from '@react-native-google-signin/google-signin';
+import { auth, db } from '../../../config/firebase';
+import { env } from '../../../config/env';
 
 const OBVIOUS_FAKE_LOCAL_PARTS = new Set([
   'test',
@@ -26,6 +37,8 @@ const OBVIOUS_FAKE_LOCAL_PARTS = new Set([
   'trial',
   'guest',
 ]);
+
+let googleConfigured = false;
 
 function normalizeEmail(email: string) {
   return String(email || '').trim().toLowerCase();
@@ -55,8 +68,96 @@ function hasPasswordProvider(user: User) {
   return providers.some((item) => item?.providerId === 'password');
 }
 
+function buildProfilePayload(
+  user: User,
+  options: {
+    provider: string;
+    isNewUser: boolean;
+    verificationRequired?: boolean;
+  },
+) {
+  const providers = Array.isArray(user?.providerData)
+    ? user.providerData.map((item) => item?.providerId).filter(Boolean)
+    : [];
+
+  return {
+    uid: user.uid,
+    displayName: user.displayName || '',
+    email: user.email || null,
+    photoURL: user.photoURL || null,
+    providers,
+    lastLoginAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    account: {
+      primaryProvider: options.provider || providers[0] || null,
+      emailVerified: !!user.emailVerified,
+      emailVerificationRequired: !!options.verificationRequired,
+      lastSignInMethod: options.provider || providers[0] || null,
+    },
+    ...(options.isNewUser
+      ? {
+          createdAt: serverTimestamp(),
+        }
+      : {}),
+  };
+}
+
+async function ensureUserProfileDocument(
+  user: User,
+  options: {
+    provider: string;
+    isNewUser: boolean;
+    verificationRequired?: boolean;
+  },
+) {
+  if (!user?.uid) return;
+
+  const profileRef = doc(db, 'users', user.uid);
+  const existingSnap = await getDoc(profileRef);
+
+  const payload = buildProfilePayload(user, {
+    provider: options.provider,
+    isNewUser: options.isNewUser || !existingSnap.exists(),
+    verificationRequired: options.verificationRequired,
+  });
+
+  await setDoc(profileRef, payload, { merge: true });
+}
+
+function ensureGoogleConfigured() {
+  if (googleConfigured) return;
+
+  const webClientId = String(env.googleWebClientId || '').trim();
+  if (!webClientId) {
+    throw new Error(
+      'Google sign-in is not configured yet. Missing EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.',
+    );
+  }
+
+  GoogleSignin.configure({
+    webClientId,
+    scopes: ['email', 'profile'],
+    offlineAccess: false,
+  });
+
+  googleConfigured = true;
+}
+
 function friendlyAuthError(err: unknown) {
-  const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: string }).code || '') : '';
+  const googleError = isErrorWithCode(err) ? err : null;
+
+  if (googleError?.code === statusCodes.IN_PROGRESS) {
+    return 'Google sign-in is already in progress.';
+  }
+
+  if (googleError?.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
+    return 'Google Play Services is missing, disabled, or outdated on this device.';
+  }
+
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: string }).code ?? '')
+      : '';
 
   if (code === 'tm/email-not-verified') return 'Verify your email first. Check spam.';
   if (code === 'auth/email-already-in-use') return 'That email is already in use. Try logging in instead.';
@@ -66,6 +167,15 @@ function friendlyAuthError(err: unknown) {
   if (code === 'auth/user-not-found') return 'No account found for that email.';
   if (code === 'auth/network-request-failed') return 'Network error. Please check your connection and try again.';
   if (code === 'auth/too-many-requests') return 'Too many attempts. Please wait a bit and try again.';
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'This email already uses a different sign-in method. Log in with that method first, then connect Google later.';
+  }
+  if (code === 'auth/credential-already-in-use') {
+    return 'This Google account is already linked to another TravelMate account.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google sign-in is not enabled in Firebase Authentication yet.';
+  }
 
   if (err instanceof Error && err.message) {
     return err.message;
@@ -139,6 +249,48 @@ export async function loginWithEmail(input: { email: string; password: string })
     }
 
     return {
+      user: result.user,
+    };
+  } catch (error) {
+    throw new Error(friendlyAuthError(error));
+  }
+}
+
+export async function signInWithGoogle() {
+  try {
+    ensureGoogleConfigured();
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+    const response = await GoogleSignin.signIn({});
+
+    if (!isSuccessResponse(response)) {
+      return {
+        cancelled: true,
+        isNewUser: false,
+        user: null,
+      };
+    }
+
+    const idToken = response.data.idToken;
+    if (!idToken) {
+      throw new Error(
+        'Google sign-in did not return an ID token. Check your Google web client ID setup.',
+      );
+    }
+
+    const credential = GoogleAuthProvider.credential(idToken);
+    const result = await signInWithCredential(auth, credential);
+    const info = getAdditionalUserInfo(result);
+
+    await ensureUserProfileDocument(result.user, {
+      provider: 'google.com',
+      isNewUser: !!info?.isNewUser,
+      verificationRequired: false,
+    });
+
+    return {
+      cancelled: false,
+      isNewUser: !!info?.isNewUser,
       user: result.user,
     };
   } catch (error) {
