@@ -96,7 +96,7 @@ async function postJson<T>(endpoint: string, payload: unknown): Promise<T> {
   };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
+  const timeout = setTimeout(() => controller.abort(), 120000);
   let response: Response;
 
   try {

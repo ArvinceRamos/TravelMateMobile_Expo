@@ -9,11 +9,11 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import AppScreen from '../../../components/common/AppScreen';
 import KeyboardResponsiveScrollView from '../../../components/common/KeyboardResponsiveScrollView';
-import { theme } from '../../../config/theme';
 import { useSettingsStore } from '../../../store/settings.store';
 import { useAuthStore } from '../../auth/store/auth.store';
 import { logout } from '../../auth/services/auth.service';
@@ -48,14 +48,18 @@ function SettingField({
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
 }) {
   return (
-    <View style={styles.fieldWrap}>
+    <View style={[styles.field, multiline ? styles.fieldFull : null]}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={theme.colors.textSecondary}
-        style={[styles.input, multiline ? styles.inputMultiline : null, !editable ? styles.inputDisabled : null]}
+        placeholderTextColor="#98A2B3"
+        style={[
+          styles.input,
+          multiline ? styles.inputMultiline : null,
+          !editable ? styles.inputDisabled : null,
+        ]}
         multiline={multiline}
         textAlignVertical={multiline ? 'top' : 'center'}
         editable={editable}
@@ -73,7 +77,37 @@ function initialsFromProfile(name: string, email: string) {
   return source.charAt(0).toUpperCase() || 'U';
 }
 
+function WebChip({ label }: { label: string }) {
+  return (
+    <View style={styles.heroChip}>
+      <Text style={styles.heroChipText}>{label}</Text>
+    </View>
+  );
+}
+
+function Section({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.sectionCard}>
+      <Text style={styles.sectionEyebrow}>{title}</Text>
+      {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
+      <View style={styles.sectionBody}>{children}</View>
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
+  const { width } = useWindowDimensions();
+  const isWide = width >= 940;
+  const formTwoColumns = width >= 700;
+
   const authUser = useAuthStore((state) => state.user);
   const setError = useAuthStore((state) => state.setError);
   const clearError = useAuthStore((state) => state.clearError);
@@ -103,30 +137,31 @@ export default function SettingsScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
 
-const canChangePassword = useMemo(() => userHasPasswordProvider(authUser), [authUser]);
-const profileStats = useMemo(() => buildProfileStatsText(profileDraft), [profileDraft]);
-const profileSummaryPreview = useMemo(() => buildProfileSummary(profileDraft), [profileDraft]);
-const currentDisplayName = profileDraft.displayName || authUser?.displayName || 'Traveler';
-const currentEmail = profileDraft.email || authUser?.email || '';
-const avatarInitial = initialsFromProfile(currentDisplayName, currentEmail);
+  const canChangePassword = useMemo(() => userHasPasswordProvider(authUser), [authUser]);
+  const profileStats = useMemo(() => buildProfileStatsText(profileDraft), [profileDraft]);
+  const profileSummaryPreview = useMemo(() => buildProfileSummary(profileDraft), [profileDraft]);
+  const currentDisplayName = profileDraft.displayName || authUser?.displayName || 'Traveler';
+  const currentEmail = profileDraft.email || authUser?.email || '';
+  const avatarInitial = initialsFromProfile(currentDisplayName, currentEmail);
 
-const hasUsableProfileDraft = useMemo(() => {
-  return Boolean(
-    profileDraft.displayName?.trim() ||
-      profileDraft.email?.trim() ||
-      profileDraft.homeBase?.trim() ||
-      profileDraft.bio?.trim() ||
-      profileDraft.travelPreferences?.trim() ||
-      profileDraft.interests?.trim() ||
-      profileDraft.travelStyle?.trim() ||
-      profileDraft.budgetStyle?.trim() ||
-      profileDraft.personalTravelNotes?.trim() ||
-      profileDraft.photoURL?.trim(),
-  );
-}, [profileDraft]);
+  const hasUsableProfileDraft = useMemo(() => {
+    return Boolean(
+      profileDraft.displayName?.trim() ||
+        profileDraft.email?.trim() ||
+        profileDraft.homeBase?.trim() ||
+        profileDraft.bio?.trim() ||
+        profileDraft.travelPreferences?.trim() ||
+        profileDraft.interests?.trim() ||
+        profileDraft.travelStyle?.trim() ||
+        profileDraft.budgetStyle?.trim() ||
+        profileDraft.personalTravelNotes?.trim() ||
+        profileDraft.photoURL?.trim(),
+    );
+  }, [profileDraft]);
 
-const showBlockingProfileLoader = profileLoading && !profileLoaded && !hasUsableProfileDraft;
-const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profileSaving && !photoUploading;
+  const showBlockingProfileLoader = profileLoading && !profileLoaded && !hasUsableProfileDraft;
+  const showInlineProfileSync =
+    profileLoading && hasUsableProfileDraft && !profileSaving && !photoUploading;
 
   useEffect(() => {
     if (!authUser?.uid || profileLoaded) return;
@@ -145,7 +180,6 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
         hydrateProfileDraft(profile);
       } catch (error) {
         if (!active) return;
-
         setProfileError(error instanceof Error ? error.message : 'Could not load your settings.');
         setProfileLoading(false);
       }
@@ -157,6 +191,7 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
       active = false;
     };
   }, [authUser?.uid, profileLoaded, hydrateProfileDraft, setProfileError, setProfileLoading]);
+
   async function handleSaveProfile() {
     if (!authUser?.uid || !authUser) return;
 
@@ -166,7 +201,10 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
     try {
       const nextProfile = await saveUserProfile(authUser.uid, authUser, profileDraft);
       hydrateProfileDraft(nextProfile);
-      Alert.alert('Profile updated', 'Your profile and travel preferences are now saved for chat personalization.');
+      Alert.alert(
+        'Profile updated',
+        'Your profile and travel preferences are now saved for chat personalization.',
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to update profile.';
       setProfileError(message);
@@ -181,7 +219,10 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
 
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow photo library access so you can upload a profile photo.');
+      Alert.alert(
+        'Permission needed',
+        'Allow photo library access so you can upload a profile photo.',
+      );
       return;
     }
 
@@ -258,268 +299,354 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
 
   return (
     <AppScreen>
-      <KeyboardResponsiveScrollView contentContainerStyle={styles.content} bottomSpacing={theme.spacing.xl}>
-        <View style={styles.heroCard}>
-          <View style={styles.heroTextWrap}>
-            <Text style={styles.eyebrow}>Profile and travel preferences</Text>
-            <Text style={styles.title}>Keep your profile clean, current, and useful for trip planning.</Text>
-            <Text style={styles.subtitle}>
-              Your saved settings are stored in Firebase and reused by the same backend chat profile path as web.
-            </Text>
-            <View style={styles.chipRow}>
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>AI-aware profile</Text>
-              </View>
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>Firestore synced</Text>
-              </View>
-              <View style={styles.chip}>
-                <Text style={styles.chipText}>Stable mobile settings</Text>
-              </View>
-            </View>
-
-            {showInlineProfileSync ? (
-              <View style={styles.syncRow}>
-                <ActivityIndicator size="small" color={theme.colors.primary} />
-                <Text style={styles.syncText}>Syncing your latest saved settings…</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.snapshotCard}>
-            <View style={styles.avatarWrap}>
-              {profileDraft.photoURL ? (
-                <Image source={{ uri: profileDraft.photoURL }} style={styles.avatarImage} />
-              ) : (
-                <Text style={styles.avatarText}>{avatarInitial}</Text>
-              )}
-            </View>
-            <Text style={styles.snapshotName}>{currentDisplayName}</Text>
-            <Text style={styles.snapshotEmail}>{currentEmail || 'No email available'}</Text>
-            <Text style={styles.snapshotMeta}>{profileStats || 'No travel profile saved yet.'}</Text>
-          </View>
+      <KeyboardResponsiveScrollView contentContainerStyle={styles.content} bottomSpacing={28}>
+        <View style={styles.pageHeader}>
+          <Text style={styles.pageTitle}>Settings</Text>
         </View>
 
         {showBlockingProfileLoader ? (
-          <View style={styles.statusCard}>
-            <ActivityIndicator color={theme.colors.primary} />
-            <Text style={styles.statusText}>Loading your saved settings…</Text>
+          <View style={styles.stateCard}>
+            <ActivityIndicator color="#00D084" />
+            <Text style={styles.stateText}>Loading your profile and travel preferences…</Text>
           </View>
         ) : null}
 
         {profileError ? (
           <View style={styles.errorCard}>
-            <Text style={styles.errorTitle}>Settings issue</Text>
+            <Text style={styles.errorTitle}>Settings sync issue</Text>
             <Text style={styles.errorText}>{profileError}</Text>
           </View>
         ) : null}
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Profile</Text>
-          <Text style={styles.sectionSubtitle}>Update your identity, home base, and photo without breaking the rest of the app flow.</Text>
+        <View style={styles.settingsShell}>
+          <View style={[styles.heroCard, isWide ? styles.heroCardWide : null]}>
+            <View style={styles.heroMain}>
+              <Text style={styles.heroEyebrow}>Profile and travel preferences</Text>
+              <Text style={styles.heroTitle}>
+                Keep your profile clean, current, and useful for trip planning.
+              </Text>
+              <Text style={styles.heroSubtitle}>
+                Your saved preferences are used by TravelMate AI to shape itineraries, pacing,
+                food suggestions, and recommendation style.
+              </Text>
 
-          <View style={styles.profileRow}>
-            <View style={styles.avatarWrapSmall}>
+              <View style={styles.heroChips}>
+                <WebChip label="AI-aware profile" />
+                <WebChip label="Firebase synced" />
+                <WebChip label="Secure account controls" />
+              </View>
+            </View>
+
+            <View style={styles.snapshotCard}>
               {profileDraft.photoURL ? (
-                <Image source={{ uri: profileDraft.photoURL }} style={styles.avatarImage} />
+                <Image source={{ uri: profileDraft.photoURL }} style={styles.snapshotAvatarImage} />
               ) : (
-                <Text style={styles.avatarText}>{avatarInitial}</Text>
+                <View style={[styles.snapshotAvatar, styles.snapshotAvatarFallback]}>
+                  <Text style={styles.snapshotAvatarText}>{avatarInitial}</Text>
+                </View>
               )}
-            </View>
 
-            <View style={styles.profileMetaWrap}>
-              <Text style={styles.profileName}>{currentDisplayName}</Text>
-              <Text style={styles.profileEmail}>{currentEmail}</Text>
-              <Pressable
-                onPress={handlePickPhoto}
-                disabled={photoUploading || profileSaving}
-                style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null, photoUploading ? styles.disabled : null]}
-              >
-                {photoUploading ? (
-                  <ActivityIndicator color={theme.colors.text} />
-                ) : (
-                  <Text style={styles.secondaryButtonText}>{profileDraft.photoURL ? 'Replace photo' : 'Upload photo'}</Text>
-                )}
-              </Pressable>
-              <Text style={styles.helpText}>Square crop, one image at a time, stored in Firebase Storage.</Text>
-            </View>
-          </View>
-
-          <SettingField
-            label="Display name"
-            value={profileDraft.displayName}
-            onChangeText={(value) => updateProfileDraft({ displayName: value })}
-            placeholder="e.g., Arvince"
-            autoCapitalize="words"
-          />
-          <SettingField
-            label="Email"
-            value={currentEmail}
-            placeholder="Email address"
-            editable={false}
-            keyboardType="email-address"
-            autoCapitalize="none"
-          />
-          <SettingField
-            label="Home base"
-            value={profileDraft.homeBase}
-            onChangeText={(value) => updateProfileDraft({ homeBase: value })}
-            placeholder="e.g., Cebu City"
-            autoCapitalize="words"
-          />
-          <SettingField
-            label="Bio"
-            value={profileDraft.bio}
-            onChangeText={(value) => updateProfileDraft({ bio: value })}
-            placeholder="Tell TravelMate AI how you usually travel."
-            multiline
-          />
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Travel preferences</Text>
-          <Text style={styles.sectionSubtitle}>These fields map to the same Firestore profile structure the web app uses for chat personalization.</Text>
-
-          <SettingField
-            label="Travel preferences"
-            value={profileDraft.travelPreferences}
-            onChangeText={(value) => updateProfileDraft({ travelPreferences: value })}
-            placeholder="e.g., food, beaches, culture"
-          />
-          <SettingField
-            label="Interests"
-            value={profileDraft.interests}
-            onChangeText={(value) => updateProfileDraft({ interests: value })}
-            placeholder="e.g., sunrise hikes, museums, coffee"
-          />
-          <SettingField
-            label="Travel style"
-            value={profileDraft.travelStyle}
-            onChangeText={(value) => updateProfileDraft({ travelStyle: value })}
-            placeholder="e.g., relaxed, balanced, packed"
-          />
-          <SettingField
-            label="Budget style"
-            value={profileDraft.budgetStyle}
-            onChangeText={(value) => updateProfileDraft({ budgetStyle: value })}
-            placeholder="budget, mid-range, or luxury"
-            autoCapitalize="none"
-          />
-          <SettingField
-            label="Personal travel notes"
-            value={profileDraft.personalTravelNotes}
-            onChangeText={(value) => updateProfileDraft({ personalTravelNotes: value })}
-            placeholder="Food limits, pacing preferences, transport comfort, or anything else that should affect your trips."
-            multiline
-          />
-
-          <View style={styles.summaryBox}>
-            <Text style={styles.summaryLabel}>AI profile summary preview</Text>
-            <Text style={styles.summaryText}>
-              {profileSummaryPreview || 'Save your profile to generate the chat context summary used by the backend.'}
-            </Text>
-          </View>
-
-          <Pressable
-            onPress={handleSaveProfile}
-            disabled={profileSaving || photoUploading}
-            style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : null, profileSaving ? styles.disabled : null]}
-          >
-            {profileSaving ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.primaryButtonText}>Save profile</Text>}
-          </Pressable>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>App preferences</Text>
-          <Text style={styles.sectionSubtitle}>Keep lightweight device-level preferences stable across reopen and refresh.</Text>
-
-          <View style={styles.optionGrid}>
-            {(['short', 'detailed'] as const).map((mode) => (
-              <Pressable
-                key={mode}
-                onPress={() => setVoiceResponseMode(mode)}
-                style={({ pressed }) => [
-                  styles.optionCard,
-                  voiceResponseMode === mode ? styles.optionCardActive : null,
-                  pressed ? styles.pressed : null,
-                ]}
-              >
-                <Text style={styles.optionTitle}>{mode === 'short' ? 'Short answers' : 'Detailed answers'}</Text>
-                <Text style={styles.optionBody}>
-                  {mode === 'short' ? 'Best for future voice replies and faster reading.' : 'Best when you want more travel detail on screen.'}
+              <View style={styles.snapshotMeta}>
+                <Text style={styles.snapshotName} numberOfLines={1}>
+                  {currentDisplayName}
                 </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleMeta}>
-              <Text style={styles.optionTitle}>Large text</Text>
-              <Text style={styles.optionBody}>Stores a lightweight readability preference without touching navigation state.</Text>
+                <Text style={styles.snapshotEmail} numberOfLines={2}>
+                  {currentEmail || 'No email yet'}
+                </Text>
+                <Text style={styles.snapshotSub} numberOfLines={2}>
+                  {profileStats || 'Add preferences to improve itinerary quality.'}
+                </Text>
+              </View>
             </View>
-            <Switch value={useLargeText} onValueChange={setUseLargeText} trackColor={{ false: theme.colors.border, true: theme.colors.primary }} />
           </View>
-        </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Security</Text>
-          <Text style={styles.sectionSubtitle}>Only password accounts can change passwords here. Other auth flows stay untouched.</Text>
-
-          {canChangePassword ? (
-            <>
-              <SettingField
-                label="Current password"
-                value={currentPassword}
-                onChangeText={setCurrentPassword}
-                placeholder="Enter current password"
-                secureTextEntry
-                autoCapitalize="none"
-              />
-              <SettingField
-                label="New password"
-                value={newPassword}
-                onChangeText={setNewPassword}
-                placeholder="At least 6 characters"
-                secureTextEntry
-                autoCapitalize="none"
-              />
-              <SettingField
-                label="Confirm new password"
-                value={confirmPassword}
-                onChangeText={setConfirmPassword}
-                placeholder="Repeat the new password"
-                secureTextEntry
-                autoCapitalize="none"
-              />
-              <Pressable
-                onPress={handleChangePassword}
-                disabled={changingPassword}
-                style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null, changingPassword ? styles.disabled : null]}
+          <View style={[styles.grid, isWide ? styles.gridWide : null]}>
+            <View style={styles.leftColumn}>
+              <Section
+                title="User information"
+                subtitle="Update your public profile, photo, and trip guidance preferences."
               >
-                {changingPassword ? (
-                  <ActivityIndicator color={theme.colors.text} />
-                ) : (
-                  <Text style={styles.secondaryButtonText}>Change password</Text>
-                )}
-              </Pressable>
-            </>
-          ) : (
-            <View style={styles.infoBox}>
-              <Text style={styles.infoText}>This account does not use email-password sign-in, so password change is not shown here.</Text>
-            </View>
-          )}
-        </View>
+                <View style={styles.profileRow}>
+                  {profileDraft.photoURL ? (
+                    <Image source={{ uri: profileDraft.photoURL }} style={styles.profileAvatarImage} />
+                  ) : (
+                    <View style={[styles.profileAvatar, styles.profileAvatarFallback]}>
+                      <Text style={styles.profileAvatarText}>{avatarInitial}</Text>
+                    </View>
+                  )}
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Account</Text>
-          <Text style={styles.sectionSubtitle}>Signing out keeps tabs and app wiring intact, then returns you to the auth flow cleanly.</Text>
-          <Pressable
-            onPress={handleLogout}
-            disabled={logoutLoading}
-            style={({ pressed }) => [styles.dangerButton, pressed ? styles.pressed : null, logoutLoading ? styles.disabled : null]}
-          >
-            {logoutLoading ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.primaryButtonText}>Log out</Text>}
-          </Pressable>
+                  <View style={styles.profileMetaBlock}>
+                    <View style={styles.profileMetaText}>
+                      <Text style={styles.profileName}>{currentDisplayName}</Text>
+                      <Text style={styles.profileEmail} numberOfLines={2}>
+                        {currentEmail || 'No email yet'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.photoActions}>
+                      <Pressable
+                        onPress={handlePickPhoto}
+                        disabled={photoUploading}
+                        style={({ pressed }) => [
+                          styles.pillButton,
+                          photoUploading ? styles.buttonDisabled : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        {photoUploading ? (
+                          <ActivityIndicator color="#1F2937" size="small" />
+                        ) : (
+                          <Text style={styles.pillButtonText}>Replace photo</Text>
+                        )}
+                      </Pressable>
+                      <Text style={styles.helpText}>JPG or PNG, square crop, up to 6MB.</Text>
+                    </View>
+                  </View>
+                </View>
+
+                {showInlineProfileSync ? (
+                  <Text style={styles.inlineSyncText}>Refreshing saved profile…</Text>
+                ) : null}
+
+                <View style={[styles.formGrid, !formTwoColumns ? styles.formGridSingle : null]}>
+                  <SettingField
+                    label="Display name"
+                    value={profileDraft.displayName}
+                    onChangeText={(value) => updateProfileDraft({ displayName: value })}
+                    placeholder="Your display name"
+                    autoCapitalize="words"
+                  />
+                  <SettingField
+                    label="Email"
+                    value={profileDraft.email}
+                    onChangeText={(value) => updateProfileDraft({ email: value })}
+                    placeholder="you@example.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                  <SettingField
+                    label="Home base"
+                    value={profileDraft.homeBase}
+                    onChangeText={(value) => updateProfileDraft({ homeBase: value })}
+                    placeholder="City or home airport"
+                  />
+                  <SettingField
+                    label="Travel style"
+                    value={profileDraft.travelStyle}
+                    onChangeText={(value) => updateProfileDraft({ travelStyle: value })}
+                    placeholder="Relaxed, packed, balanced"
+                  />
+                  <SettingField
+                    label="Budget style"
+                    value={profileDraft.budgetStyle}
+                    onChangeText={(value) => updateProfileDraft({ budgetStyle: value })}
+                    placeholder="Budget, mid-range, luxury"
+                  />
+                  <SettingField
+                    label="Travel preferences"
+                    value={profileDraft.travelPreferences}
+                    onChangeText={(value) => updateProfileDraft({ travelPreferences: value })}
+                    placeholder="Walkable areas, museums, food markets"
+                  />
+                  <SettingField
+                    label="Interests"
+                    value={profileDraft.interests}
+                    onChangeText={(value) => updateProfileDraft({ interests: value })}
+                    placeholder="Food, culture, beaches, nightlife"
+                  />
+                  <SettingField
+                    label="Bio"
+                    value={profileDraft.bio}
+                    onChangeText={(value) => updateProfileDraft({ bio: value })}
+                    placeholder="A short travel profile"
+                    multiline
+                  />
+                  <SettingField
+                    label="Personal travel notes"
+                    value={profileDraft.personalTravelNotes}
+                    onChangeText={(value) => updateProfileDraft({ personalTravelNotes: value })}
+                    placeholder="Mobility needs, early starts, food rules, pace notes"
+                    multiline
+                  />
+                </View>
+
+                <View style={styles.actionsRow}>
+                  <Pressable
+                    onPress={handleSaveProfile}
+                    disabled={profileSaving}
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      profileSaving ? styles.buttonDisabled : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    {profileSaving ? (
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                    ) : (
+                      <Text style={styles.primaryButtonText}>Save profile</Text>
+                    )}
+                  </Pressable>
+                </View>
+              </Section>
+
+              <Section
+                title="Travel profile for AI"
+                subtitle="These fields are saved to your profile and injected into TravelMate AI context automatically."
+              >
+                <View style={styles.previewBox}>
+                  <Text style={styles.previewLabel}>AI context preview</Text>
+                  <Text style={styles.previewText}>
+                    {profileSummaryPreview || 'Your saved travel preferences will appear here and be used by the AI.'}
+                  </Text>
+                </View>
+              </Section>
+            </View>
+
+            <View style={styles.rightColumn}>
+              <Section
+                title="TravelMate preferences"
+                subtitle="Keep mobile behavior aligned with how you want the app to answer."
+              >
+                <View style={styles.preferenceList}>
+                  <View style={styles.preferenceRow}>
+                    <View style={styles.preferenceTextBlock}>
+                      <Text style={styles.preferenceTitle}>Voice response mode</Text>
+                      <Text style={styles.preferenceSubtitle}>
+                        Short is quicker for voice. Detailed gives fuller travel guidance.
+                      </Text>
+                    </View>
+
+                    <View style={styles.segmentShell}>
+                      <Pressable
+                        onPress={() => setVoiceResponseMode('short')}
+                        style={({ pressed }) => [
+                          styles.segmentButton,
+                          voiceResponseMode === 'short' ? styles.segmentButtonActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.segmentButtonText}>Short</Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => setVoiceResponseMode('detailed')}
+                        style={({ pressed }) => [
+                          styles.segmentButton,
+                          voiceResponseMode === 'detailed' ? styles.segmentButtonActive : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        <Text style={styles.segmentButtonText}>Detailed</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View style={styles.preferenceRow}>
+                    <View style={styles.preferenceTextBlock}>
+                      <Text style={styles.preferenceTitle}>Large text</Text>
+                      <Text style={styles.preferenceSubtitle}>
+                        Makes reading itineraries and travel replies easier on mobile.
+                      </Text>
+                    </View>
+
+                    <Switch
+                      value={useLargeText}
+                      onValueChange={setUseLargeText}
+                      trackColor={{ false: '#D7DDE5', true: '#BAF4D8' }}
+                      thumbColor={useLargeText ? '#00D084' : '#F9FAFB'}
+                    />
+                  </View>
+                </View>
+              </Section>
+
+              <Section
+                title="Security"
+                subtitle="Keep your account secure without affecting your saved chats or itineraries."
+              >
+                {!canChangePassword ? (
+                  <View style={styles.infoCard}>
+                    <Text style={styles.infoCardText}>
+                      Your account is using a provider that does not support password changes here.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.formGridSingleWrap}>
+                    <View style={styles.formGridSingle}>
+                      <SettingField
+                        label="Current password"
+                        value={currentPassword}
+                        onChangeText={setCurrentPassword}
+                        placeholder="Enter current password"
+                        secureTextEntry
+                        autoCapitalize="none"
+                      />
+                      <SettingField
+                        label="New password"
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        placeholder="Enter new password"
+                        secureTextEntry
+                        autoCapitalize="none"
+                      />
+                      <SettingField
+                        label="Confirm password"
+                        value={confirmPassword}
+                        onChangeText={setConfirmPassword}
+                        placeholder="Confirm new password"
+                        secureTextEntry
+                        autoCapitalize="none"
+                      />
+                    </View>
+
+                    <View style={styles.actionsRowLeft}>
+                      <Pressable
+                        onPress={handleChangePassword}
+                        disabled={changingPassword}
+                        style={({ pressed }) => [
+                          styles.pillButton,
+                          changingPassword ? styles.buttonDisabled : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        {changingPassword ? (
+                          <ActivityIndicator color="#1F2937" size="small" />
+                        ) : (
+                          <Text style={styles.pillButtonText}>Change password</Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
+                <View style={styles.accountDivider} />
+
+                <View style={styles.logoutRow}>
+                  <View style={styles.preferenceTextBlock}>
+                    <Text style={styles.preferenceTitle}>Log out</Text>
+                    <Text style={styles.preferenceSubtitle}>
+                      Ends the current session on this device and returns you to the login screen.
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    onPress={handleLogout}
+                    disabled={logoutLoading}
+                    style={({ pressed }) => [
+                      styles.pillButton,
+                      logoutLoading ? styles.buttonDisabled : null,
+                      pressed ? styles.pressed : null,
+                    ]}
+                  >
+                    {logoutLoading ? (
+                      <ActivityIndicator color="#1F2937" size="small" />
+                    ) : (
+                      <Text style={styles.pillButtonText}>Log out</Text>
+                    )}
+                  </Pressable>
+                </View>
+              </Section>
+            </View>
+          </View>
         </View>
       </KeyboardResponsiveScrollView>
     </AppScreen>
@@ -528,324 +655,483 @@ const showInlineProfileSync = profileLoading && hasUsableProfileDraft && !profil
 
 const styles = StyleSheet.create({
   content: {
-    padding: theme.spacing.lg,
-    gap: theme.spacing.lg,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 28,
+    gap: 14,
+  },
+  pageHeader: {
+    paddingHorizontal: 4,
+    paddingTop: 0,
+    paddingBottom: 2,
+  },
+  pageTitle: {
+    color: '#1A1A1A',
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  settingsShell: {
+    gap: 18,
   },
   heroCard: {
-    borderRadius: theme.radius.xl,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.lg,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#F5F7F8',
+    padding: 16,
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
-  heroTextWrap: {
-    gap: theme.spacing.md,
+  heroCardWide: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
   },
-  eyebrow: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+  heroMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  heroEyebrow: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
     textTransform: 'uppercase',
-    letterSpacing: 0.6,
+    color: '#6B7280',
+    marginBottom: 6,
   },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.xl,
-    fontWeight: '700',
-    lineHeight: 30,
-  },
-  subtitle: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.md,
+  heroTitle: {
+    color: '#1A1A1A',
+    fontSize: 17,
     lineHeight: 22,
+    fontWeight: '900',
   },
-  chipRow: {
+  heroSubtitle: {
+    marginTop: 8,
+    color: 'rgba(26, 26, 26, 0.72)',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '500',
+  },
+  heroChips: {
+    marginTop: 14,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.sm,
+    gap: 8,
   },
-  chip: {
+  heroChip: {
+    minHeight: 32,
+    paddingHorizontal: 12,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderColor: 'rgba(40, 85, 112, 0.18)',
+    backgroundColor: 'rgba(40, 85, 112, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '600',
+  heroChipText: {
+    color: '#1F2937',
+    fontSize: 12,
+    fontWeight: '800',
   },
   snapshotCard: {
-    borderRadius: theme.radius.lg,
+    minWidth: 0,
+    width: '100%',
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    padding: theme.spacing.lg,
+    borderColor: '#D7DDE5',
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    padding: 18,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: 14,
   },
-  avatarWrap: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.primary,
-  },
-  avatarWrapSmall: {
+  snapshotAvatar: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
     overflow: 'hidden',
+  },
+  snapshotAvatarImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+  },
+  snapshotAvatarFallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.primary,
   },
-  avatarImage: {
-    width: '100%',
-    height: '100%',
-  },
-  avatarText: {
-    color: theme.colors.text,
-    fontSize: 28,
-    fontWeight: '700',
-  },
-  snapshotName: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.lg,
-    fontWeight: '700',
-  },
-  snapshotEmail: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.md,
+  snapshotAvatarText: {
+    color: '#1A1A1A',
+    fontSize: 22,
+    fontWeight: '900',
   },
   snapshotMeta: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    textAlign: 'center',
+    flex: 1,
+    minWidth: 0,
   },
-  statusCard: {
-    borderRadius: theme.radius.lg,
+  snapshotName: {
+    color: '#1A1A1A',
+    fontSize: 17,
+    fontWeight: '900',
+  },
+  snapshotEmail: {
+    marginTop: 4,
+    color: 'rgba(26, 26, 26, 0.68)',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  snapshotSub: {
+    marginTop: 4,
+    color: 'rgba(26, 26, 26, 0.68)',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  grid: {
+    gap: 18,
+  },
+  gridWide: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  leftColumn: {
+    flex: 1,
+    gap: 16,
+    minWidth: 0,
+  },
+  rightColumn: {
+    flex: 1,
+    gap: 16,
+    minWidth: 0,
+  },
+  sectionCard: {
+    borderRadius: 24,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: theme.spacing.sm,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#F5F7F8',
+    padding: 20,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
-  statusText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.md,
-  },
-  errorCard: {
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.danger,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.xs,
-  },
-  errorTitle: {
-    color: theme.colors.danger,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
-  },
-  errorText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  card: {
-    borderRadius: theme.radius.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
-  },
-  sectionTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.lg,
-    fontWeight: '700',
+  sectionEyebrow: {
+    fontWeight: '900',
+    fontSize: 13,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    color: '#6B7280',
   },
   sectionSubtitle: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+    marginTop: 8,
+    color: 'rgba(26, 26, 26, 0.7)',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '600',
+  },
+  sectionBody: {
+    marginTop: 14,
+    gap: 14,
   },
   profileRow: {
     flexDirection: 'row',
-    gap: theme.spacing.md,
     alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
   },
-  profileMetaWrap: {
+  profileAvatar: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  profileAvatarImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+  },
+  profileAvatarFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileAvatarText: {
+    color: '#1A1A1A',
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  profileMetaBlock: {
     flex: 1,
-    gap: theme.spacing.xs,
+    minWidth: 0,
+    gap: 10,
+  },
+  profileMetaText: {
+    minWidth: 0,
   },
   profileName: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
+    color: '#1A1A1A',
+    fontSize: 16,
+    fontWeight: '900',
   },
   profileEmail: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
+    marginTop: 2,
+    color: 'rgba(26, 26, 26, 0.85)',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  photoActions: {
+    alignItems: 'flex-start',
+    gap: 8,
   },
   helpText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 18,
+    fontSize: 12,
+    color: 'rgba(26, 26, 26, 0.58)',
+    fontWeight: '700',
   },
-  fieldWrap: {
-    gap: theme.spacing.xs,
+  inlineSyncText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#6B7280',
+    fontWeight: '700',
+  },
+  formGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+  },
+  formGridSingle: {
+    width: '100%',
+    gap: 14,
+  },
+  formGridSingleWrap: {
+    gap: 14,
+  },
+  field: {
+    width: '100%',
+    gap: 6,
+  },
+  fieldFull: {
+    width: '100%',
   },
   fieldLabel: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '800',
+    color: 'rgba(26, 26, 26, 0.72)',
   },
   input: {
+    width: '100%',
     minHeight: 48,
-    borderRadius: theme.radius.md,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
+    borderColor: '#D7DDE5',
+    borderRadius: 16,
+    paddingHorizontal: 13,
+    backgroundColor: '#FFFFFF',
+    color: '#1A1A1A',
+    fontSize: 15,
+    fontWeight: '600',
   },
   inputMultiline: {
-    minHeight: 104,
+    minHeight: 108,
+    paddingTop: 12,
+    paddingBottom: 12,
   },
   inputDisabled: {
-    opacity: 0.7,
+    opacity: 0.72,
   },
-  summaryBox: {
-    borderRadius: theme.radius.lg,
+  previewBox: {
+    padding: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    padding: theme.spacing.md,
-    gap: theme.spacing.xs,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(40, 85, 112, 0.22)',
+    backgroundColor: 'rgba(40, 85, 112, 0.04)',
   },
-  summaryLabel: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+  previewLabel: {
+    fontSize: 12,
+    fontWeight: '900',
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    color: '#6B7280',
   },
-  summaryText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+  previewText: {
+    marginTop: 8,
+    color: 'rgba(26, 26, 26, 0.78)',
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: '600',
   },
-  optionGrid: {
-    gap: theme.spacing.md,
+  preferenceList: {
+    gap: 14,
   },
-  optionCard: {
-    borderRadius: theme.radius.lg,
+  preferenceRow: {
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    padding: theme.spacing.md,
-    gap: theme.spacing.xs,
+    borderColor: '#D7DDE5',
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+    gap: 12,
   },
-  optionCardActive: {
-    borderColor: theme.colors.primary,
-  },
-  optionTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
-  },
-  optionBody: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
-  },
-  toggleRow: {
-    minHeight: 72,
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.sm,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: theme.spacing.md,
-  },
-  toggleMeta: {
+  preferenceTextBlock: {
     flex: 1,
-    gap: theme.spacing.xs,
+    minWidth: 0,
+    gap: 4,
   },
-  infoBox: {
-    borderRadius: theme.radius.lg,
+  preferenceTitle: {
+    color: '#1A1A1A',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  preferenceSubtitle: {
+    color: '#667085',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  segmentShell: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 6,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    padding: theme.spacing.md,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#EEF2F5',
+    alignSelf: 'flex-start',
   },
-  infoText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+  segmentButton: {
+    minHeight: 34,
+    minWidth: 80,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentButtonActive: {
+    backgroundColor: '#EAFBF4',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 208, 132, 0.55)',
+  },
+  segmentButtonText: {
+    color: '#374151',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  infoCard: {
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+  },
+  infoCardText: {
+    color: '#667085',
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '600',
+  },
+  accountDivider: {
+    height: 1,
+    backgroundColor: '#E5E7EB',
+  },
+  logoutRow: {
+    gap: 12,
+  },
+  actionsRow: {
+    marginTop: 2,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  actionsRowLeft: {
+    flexDirection: 'row',
+    justifyContent: 'flex-start',
+    gap: 10,
   },
   primaryButton: {
-    minHeight: 48,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.primary,
+    minHeight: 42,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    backgroundColor: '#00D084',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.lg,
-  },
-  secondaryButton: {
-    minHeight: 44,
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
-  },
-  dangerButton: {
-    minHeight: 48,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.danger,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.lg,
   },
   primaryButtonText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  pillButton: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillButtonText: {
+    color: '#1F2937',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  stateCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#F5F7F8',
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  stateText: {
+    color: '#667085',
+    fontSize: 14,
     fontWeight: '700',
   },
-  secondaryButtonText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+  errorCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#F3C78A',
+    backgroundColor: '#FFF7ED',
+    padding: 14,
+    gap: 6,
   },
-  pressed: {
-    opacity: 0.82,
+  errorTitle: {
+    color: '#B45309',
+    fontSize: 15,
+    fontWeight: '900',
   },
-  disabled: {
+  errorText: {
+    color: '#92400E',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  buttonDisabled: {
     opacity: 0.55,
   },
-  syncRow: {
-  flexDirection: 'row',
-  alignItems: 'center',
-  gap: theme.spacing.sm,
-  },
-  syncText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
+  pressed: {
+    opacity: 0.84,
   },
 });

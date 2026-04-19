@@ -128,6 +128,7 @@ function ensureGoogleConfigured() {
   if (googleConfigured) return;
 
   const webClientId = String(env.googleWebClientId || '').trim();
+  console.log('>>> GOOGLE_WEB_CLIENT_ID:', webClientId);
   if (!webClientId) {
     throw new Error(
       'Google sign-in is not configured yet. Missing EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.',
@@ -261,7 +262,9 @@ export async function signInWithGoogle() {
     ensureGoogleConfigured();
     await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
 
+    console.log('>>> About to call GoogleSignin.signIn()');
     const response = await GoogleSignin.signIn({});
+    console.log('>>> GoogleSignin.signIn() response:', JSON.stringify(response));
 
     if (!isSuccessResponse(response)) {
       return {
@@ -294,6 +297,7 @@ export async function signInWithGoogle() {
       user: result.user,
     };
   } catch (error) {
+    console.log('>>> Google Sign-In FULL error:', JSON.stringify(error, Object.getOwnPropertyNames(error)));
     throw new Error(friendlyAuthError(error));
   }
 }

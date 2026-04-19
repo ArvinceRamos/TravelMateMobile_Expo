@@ -152,6 +152,39 @@ export function subscribeToUserItineraries(
   );
 }
 
+export type UpdateItineraryInput = {
+  title?: string;
+  text?: string;
+  tripStart?: string | null;
+  tripEnd?: string | null;
+};
+
+export async function updateItineraryInFirestore(
+  itineraryId: string,
+  updates: UpdateItineraryInput,
+): Promise<void> {
+  const { updateDoc } = await import('firebase/firestore');
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+    updatedAtMs: Date.now(),
+  };
+
+  if (updates.title !== undefined) {
+    payload.title = String(updates.title || 'Saved itinerary').trim() || 'Saved itinerary';
+  }
+  if (updates.text !== undefined) {
+    payload.text = String(updates.text || '').trim();
+  }
+  if (updates.tripStart !== undefined) {
+    payload.tripStart = updates.tripStart;
+  }
+  if (updates.tripEnd !== undefined) {
+    payload.tripEnd = updates.tripEnd;
+  }
+
+  await updateDoc(doc(db, 'itineraries', itineraryId), payload);
+}
+
 export async function deleteItineraryFromFirestore(itineraryId: string): Promise<void> {
   await deleteDoc(doc(db, 'itineraries', itineraryId));
 }

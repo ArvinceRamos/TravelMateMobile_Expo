@@ -31,44 +31,35 @@ export function MainTabNavigator() {
       .filter((item) => Boolean(item) && !item?.read && !item?.deleted).length,
   );
 
-  const bottomInset = Math.max(insets.bottom + 6, Platform.OS === 'android' ? 18 : 14);
+  const bottomInset = Math.max(insets.bottom + 4, Platform.OS === 'android' ? 12 : 10);
 
   return (
     <Tab.Navigator
       screenOptions={{
-        headerTitleAlign: 'center',
-        headerStyle: {
-          backgroundColor: theme.colors.background,
-        },
-        headerTintColor: theme.colors.text,
-        headerTitleStyle: {
-          fontSize: theme.fontSize.md,
-          fontWeight: '700',
-        },
-        headerShadowVisible: false,
+        headerShown: false,
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: theme.colors.text,
         tabBarActiveBackgroundColor: theme.colors.primarySoft,
-        tabBarInactiveTintColor: theme.colors.textMuted,
+        tabBarInactiveTintColor: theme.colors.textSecondary,
         tabBarStyle: {
-          backgroundColor: theme.colors.background,
+          backgroundColor: theme.colors.surface,
           borderTopColor: theme.colors.border,
           borderTopWidth: 1,
-          height: 64 + bottomInset,
-          paddingTop: 8,
+          height: 56 + bottomInset,
+          paddingTop: 6,
           paddingBottom: bottomInset,
-          paddingHorizontal: 10,
+          paddingHorizontal: 12,
         },
         tabBarItemStyle: {
           marginHorizontal: 4,
           borderRadius: theme.radius.lg,
-          paddingTop: 2,
-          paddingBottom: 2,
+          paddingTop: 0,
+          paddingBottom: 0,
         },
         tabBarLabelStyle: {
           fontSize: theme.fontSize.xs,
           fontWeight: '700',
-          marginBottom: 2,
+          marginBottom: 0,
         },
         sceneStyle: {
           backgroundColor: theme.colors.background,

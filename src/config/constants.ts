@@ -1,8 +1,8 @@
 export const APP_NAME = 'TravelMate AI';
 export const TAB_LABELS = {
   chat: 'Chat',
-  itineraries: 'Trips',
+  itineraries: 'Itineraries',
   maps: 'Maps',
-  notifications: 'Alerts',
+  notifications: 'Notifications',
   settings: 'Settings',
 } as const;

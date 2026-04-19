@@ -57,11 +57,17 @@ function getTranscriptFromResults(event: SpeechRecognitionResultEvent) {
 
 export function useVoiceInput({
   onFinalText,
+  onInterimText,
+  continuous = false,
 }: {
   onFinalText: (text: string) => void;
+  onInterimText?: (text: string) => void;
+  continuous?: boolean;
 }) {
   const supported = useMemo(() => isVoiceInputSupported(), []);
   const onFinalTextRef = useRef(onFinalText);
+  const onInterimTextRef = useRef(onInterimText);
+  const continuousRef = useRef(continuous);
   const userStoppedRef = useRef(false);
   const unmountingRef = useRef(false);
 
@@ -79,6 +85,14 @@ export function useVoiceInput({
   useEffect(() => {
     onFinalTextRef.current = onFinalText;
   }, [onFinalText]);
+
+  useEffect(() => {
+    onInterimTextRef.current = onInterimText;
+  }, [onInterimText]);
+
+  useEffect(() => {
+    continuousRef.current = continuous;
+  }, [continuous]);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,6 +148,7 @@ export function useVoiceInput({
         if (nextInterimText) {
           setInterimText(nextInterimText);
           setStatus('listening');
+          onInterimTextRef.current?.(nextInterimText);
         }
 
         if (finalText) {
@@ -211,7 +226,7 @@ export function useVoiceInput({
         return;
       }
 
-      startVoiceRecognition();
+      startVoiceRecognition({ continuous: continuousRef.current });
     } catch (err) {
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Voice input failed to start.');

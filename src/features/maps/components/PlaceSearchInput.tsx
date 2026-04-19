@@ -75,7 +75,7 @@ export default function PlaceSearchInput({
       <TextInput
         value={value}
         placeholder={placeholder}
-        placeholderTextColor={theme.colors.textMuted}
+        placeholderTextColor="#9CA3AF"
         onChangeText={(next) => {
           onChangeText(next);
           setOpen(true);
@@ -89,7 +89,7 @@ export default function PlaceSearchInput({
         <View style={styles.dropdown}>
           {loading ? (
             <View style={styles.statusRow}>
-              <ActivityIndicator color={theme.colors.primary} size="small" />
+              <ActivityIndicator color="#10E58A" size="small" />
               <Text style={styles.statusText}>Searching places…</Text>
             </View>
           ) : error ? (
@@ -104,7 +104,11 @@ export default function PlaceSearchInput({
                   onSelect(item);
                   setOpen(false);
                 }}
-                style={({ pressed }) => [styles.item, index > 0 ? styles.itemBorder : null, pressed ? styles.pressed : null]}
+                style={({ pressed }) => [
+                  styles.item,
+                  index > 0 ? styles.itemBorder : null,
+                  pressed ? styles.pressed : null,
+                ]}
               >
                 <Text style={styles.itemTitle}>{item.title}</Text>
                 {!!item.subtitle && <Text style={styles.itemSubtitle}>{item.subtitle}</Text>}
@@ -119,31 +123,34 @@ export default function PlaceSearchInput({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: theme.spacing.sm,
+    gap: 6,
   },
   label: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    color: '#6B7280',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
   },
   input: {
-    minHeight: 50,
-    borderRadius: theme.radius.xl,
+    minHeight: 44,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    color: theme.colors.text,
-    paddingHorizontal: theme.spacing.md,
-    fontSize: theme.fontSize.md,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    color: '#111827',
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontWeight: '600',
   },
   inputDisabled: {
     opacity: 0.7,
   },
   dropdown: {
-    borderRadius: theme.radius.xl,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
     overflow: 'hidden',
     ...theme.shadow.soft,
   },
@@ -155,31 +162,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.md,
   },
   statusText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
+    color: '#6B7280',
+    fontSize: 13,
     padding: theme.spacing.md,
-    lineHeight: 20,
+    lineHeight: 18,
+    fontWeight: '600',
   },
   item: {
     paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.md,
+    paddingVertical: 12,
   },
   itemBorder: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: theme.colors.border,
+    borderTopColor: '#D7DDE5',
   },
   itemTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '800',
   },
   itemSubtitle: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
+    color: '#6B7280',
+    fontSize: 12,
     marginTop: 4,
-    lineHeight: 18,
+    lineHeight: 17,
+    fontWeight: '600',
   },
   pressed: {
-    opacity: 0.84,
+    backgroundColor: 'rgba(16, 229, 138, 0.08)',
   },
 });

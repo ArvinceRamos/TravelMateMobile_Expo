@@ -91,12 +91,14 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, n));
 }
 
-function normalizeCenter(center?: LatLng | null): LatLng {
-  const lat = Number(center?.lat);
-  const lng = Number(center?.lng);
+function normalizeCenter(center?: LatLng | null): LatLng | null {
+  if (!center) return null;
+
+  const lat = Number(center.lat);
+  const lng = Number(center.lng);
 
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return { ...DEFAULT_CENTER };
+    return null;
   }
 
   return {
@@ -137,8 +139,8 @@ function buildCacheKey({
 
   return JSON.stringify({
     q,
-    lat: Number(c.lat.toFixed(4)),
-    lng: Number(c.lng.toFixed(4)),
+    lat: c ? Number(c.lat.toFixed(4)) : null,
+    lng: c ? Number(c.lng.toFixed(4)) : null,
     r: radius,
     m: max,
     rc: !!restrictToCircle,
@@ -433,20 +435,24 @@ async function placesTextSearch(input: {
   const maxResultCount = clampNumber(input.maxResultCount, 1, 20, 6);
   const restrictToCircle = !!input.restrictToCircle;
 
-  const circle = {
-    center: {
-      latitude: center.lat,
-      longitude: center.lng,
-    },
-    radius: radiusMeters,
-  };
+  const circle = center
+    ? {
+        center: {
+          latitude: center.lat,
+          longitude: center.lng,
+        },
+        radius: radiusMeters,
+      }
+    : null;
 
   const body = {
     textQuery: q,
     maxResultCount,
-    ...(restrictToCircle
-      ? { locationRestriction: { rectangle: circleToViewportRect(center, radiusMeters) } }
-      : { locationBias: { circle } }),
+    ...(center
+      ? restrictToCircle
+        ? { locationRestriction: { rectangle: circleToViewportRect(center, radiusMeters) } }
+        : { locationBias: { circle } }
+      : {}),
   };
 
   const json = await readGoogleJson(PLACES_TEXT_SEARCH_URL, {

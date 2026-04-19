@@ -148,3 +148,16 @@ export async function setChatTitleOnce(chatId: string, title: string) {
     { merge: true },
   );
 }
+
+export async function deleteChat(chatId: string): Promise<void> {
+  const { getDocs, deleteDoc: deleteFirestoreDoc } = await import('firebase/firestore');
+
+  const messagesQuery = query(
+    collection(db, 'chats', chatId, 'messages'),
+    limit(300),
+  );
+
+  const snapshot = await getDocs(messagesQuery);
+  await Promise.all(snapshot.docs.map((entry) => deleteFirestoreDoc(entry.ref)));
+  await deleteFirestoreDoc(doc(db, 'chats', chatId));
+}

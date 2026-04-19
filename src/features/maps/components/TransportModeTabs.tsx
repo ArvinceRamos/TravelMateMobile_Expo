@@ -1,6 +1,5 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { theme } from '../../../config/theme';
 import type { TransportMode } from '../../../services/api/maps';
 
 const OPTIONS: Array<{ key: TransportMode; label: string }> = [
@@ -18,7 +17,7 @@ export default function TransportModeTabs({
   onChange: (mode: TransportMode) => void;
 }) {
   return (
-    <View style={styles.row}>
+    <View style={styles.shell}>
       {OPTIONS.map((option) => {
         const active = option.key === value;
 
@@ -26,7 +25,11 @@ export default function TransportModeTabs({
           <Pressable
             key={option.key}
             onPress={() => onChange(option.key)}
-            style={({ pressed }) => [styles.button, active ? styles.buttonActive : null, pressed ? styles.pressed : null]}
+            style={({ pressed }) => [
+              styles.button,
+              active ? styles.buttonActive : null,
+              pressed ? styles.pressed : null,
+            ]}
           >
             <Text style={[styles.buttonText, active ? styles.buttonTextActive : null]}>{option.label}</Text>
           </Pressable>
@@ -37,34 +40,40 @@ export default function TransportModeTabs({
 }
 
 const styles = StyleSheet.create({
-  row: {
+  shell: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: theme.spacing.sm,
+    gap: 8,
+    padding: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#EEF2F5',
   },
   button: {
     minHeight: 38,
+    minWidth: 68,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: theme.spacing.md,
+    borderColor: 'transparent',
+    backgroundColor: 'transparent',
+    paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: '#17365B',
+    backgroundColor: 'rgba(16, 229, 138, 0.16)',
+    borderColor: 'rgba(16, 229, 138, 0.55)',
   },
   buttonText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
+    color: '#374151',
+    fontSize: 12,
+    fontWeight: '800',
   },
   buttonTextActive: {
-    color: theme.colors.text,
+    color: '#111827',
   },
   pressed: {
-    opacity: 0.82,
+    opacity: 0.84,
   },
 });

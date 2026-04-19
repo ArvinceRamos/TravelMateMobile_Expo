@@ -6,7 +6,9 @@ import { extractTripMetaFromText } from '../features/itineraries/logic/tripMeta'
 import {
   deleteItineraryFromFirestore,
   saveItineraryToFirestore,
+  updateItineraryInFirestore,
   type FirestoreItineraryRecord,
+  type UpdateItineraryInput,
 } from '../services/firebase/itinerary.service';
 import { appStorage } from './storage';
 import { extractMapStopsJson } from '../features/chat/logic/messageNormalization';
@@ -37,6 +39,7 @@ type ItineraryState = {
   setError: (value: string | null) => void;
   hydrateItineraries: (rows: SavedItineraryRecord[]) => void;
   saveGeneratedItinerary: (input: SaveGeneratedItineraryInput) => Promise<SaveGeneratedItineraryResult>;
+  updateItinerary: (itineraryId: string, updates: UpdateItineraryInput) => Promise<{ ok: true } | { ok: false; message: string }>;
   deleteItinerary: (itineraryId: string) => Promise<{ ok: true } | { ok: false; message: string }>;
   selectItinerary: (itineraryId: string | null) => void;
   getItineraryById: (itineraryId: string | null | undefined) => SavedItineraryRecord | null;
@@ -171,6 +174,43 @@ export const useItineraryStore = create<ItineraryState>()(
           };
         } finally {
           set({ saving: false });
+        }
+      },
+      updateItinerary: async (itineraryId, updates) => {
+        const targetId = String(itineraryId || '').trim();
+        if (!targetId) return { ok: false, message: 'Missing itinerary id.' };
+
+        try {
+          await updateItineraryInFirestore(targetId, updates);
+
+          set((state) => {
+            const existing = state.itinerariesById[targetId];
+            if (!existing) return state;
+
+            const updated: SavedItineraryRecord = {
+              ...existing,
+              ...(updates.title !== undefined ? { title: String(updates.title || 'Saved itinerary').trim() || 'Saved itinerary' } : {}),
+              ...(updates.text !== undefined ? { text: String(updates.text || '').trim() } : {}),
+              ...(updates.tripStart !== undefined ? { tripStart: updates.tripStart } : {}),
+              ...(updates.tripEnd !== undefined ? { tripEnd: updates.tripEnd } : {}),
+              updatedAt: Date.now(),
+            };
+
+            return {
+              error: null,
+              itinerariesById: {
+                ...state.itinerariesById,
+                [targetId]: updated,
+              },
+            };
+          });
+
+          return { ok: true };
+        } catch (error) {
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : 'Unable to update itinerary right now.',
+          };
         }
       },
       deleteItinerary: async (itineraryId) => {

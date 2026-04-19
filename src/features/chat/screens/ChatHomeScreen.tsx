@@ -106,21 +106,9 @@ export default function ChatHomeScreen() {
   return (
     <AppScreen>
       <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.heroCard}>
-          <Text style={styles.eyebrow}>TravelMate AI</Text>
-          <Text style={styles.title}>Travel chat</Text>
-          <Text style={styles.subtitle}>
-            Ask practical travel questions, build itineraries, and reopen past chats without losing your current state.
-          </Text>
-          <Pressable
-            onPress={() => {
-              setDraft('', null);
-              startNewChat();
-            }}
-            style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : null]}
-          >
-            <Text style={styles.primaryButtonText}>New chat</Text>
-          </Pressable>
+        <View style={styles.heroIntro}>
+          <Text style={styles.title}>Where are you traveling?</Text>
+          <Text style={styles.subtitle}>Your AI-driven travel planning assistant</Text>
         </View>
 
         <View style={styles.sectionHeader}>
@@ -146,7 +134,7 @@ export default function ChatHomeScreen() {
         </View>
 
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Recent chats</Text>
+          <Text style={styles.sectionTitle}>Recent Chats</Text>
           <Text style={styles.sectionSubtitle}>Your latest saved conversations from Firestore.</Text>
           {user?.uid && !chatsLoaded ? (
             <Pressable
@@ -210,9 +198,10 @@ export default function ChatHomeScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
     paddingBottom: theme.spacing.xxl,
-    gap: theme.spacing.lg,
+    gap: theme.spacing.md,
   },
   loadingState: {
     flex: 1,
@@ -233,51 +222,31 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
   },
-  heroCard: {
-    borderRadius: theme.radius.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.xl,
-    gap: theme.spacing.sm,
-    ...theme.shadow.card,
-  },
-  eyebrow: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
-    marginBottom: theme.spacing.sm,
-    textTransform: 'uppercase',
+  heroIntro: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.sm,
+    paddingBottom: theme.spacing.sm,
+    gap: theme.spacing.xs,
   },
   title: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.xl,
+    fontSize: 28,
     fontWeight: '800',
-    letterSpacing: -0.3,
-    marginBottom: theme.spacing.sm,
+    letterSpacing: -0.4,
+    textAlign: 'center',
   },
   subtitle: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.md,
     lineHeight: 22,
-    marginBottom: theme.spacing.lg,
-    maxWidth: 620,
-  },
-  primaryButton: {
-    alignSelf: 'flex-start',
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: 14,
-  },
-  primaryButtonText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
+    textAlign: 'center',
+    maxWidth: 520,
   },
   sectionHeader: {
-    marginTop: theme.spacing.xl,
-    marginBottom: theme.spacing.md,
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.xs,
   },
   sectionTitle: {
     color: theme.colors.text,

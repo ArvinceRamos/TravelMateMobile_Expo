@@ -9,11 +9,13 @@ import { useMapStore } from '../../../store/map.store';
 import { useAuthStore } from '../../auth/store/auth.store';
 import { enableItineraryReminders } from '../../../services/firebase/notifications.service';
 import { useNotificationsStore } from '../../../store/notifications.store';
+import EditItineraryModal from '../components/EditItineraryModal';
 
 type Props = {
   itinerary: SavedItineraryRecord;
   onBack: () => void;
   onDelete: (itineraryId: string) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onEdit?: (itineraryId: string, updates: { title: string; tripStart: string | null; tripEnd: string | null; text: string }) => Promise<{ ok: true } | { ok: false; message: string }>;
 };
 
 function formatTimestamp(value: number): string | null {
@@ -30,7 +32,7 @@ function formatTimestamp(value: number): string | null {
   }).format(date);
 }
 
-export default function ItineraryDetailScreen({ itinerary, onBack, onDelete }: Props) {
+export default function ItineraryDetailScreen({ itinerary, onBack, onDelete, onEdit }: Props) {
   const navigation = useNavigation();
   const user = useAuthStore((state) => state.user);
   const setActiveItinerary = useMapStore((state) => state.setActiveItinerary);
@@ -40,6 +42,7 @@ export default function ItineraryDetailScreen({ itinerary, onBack, onDelete }: P
   const showBanner = useNotificationsStore((state) => state.showBanner);
   const [deleting, setDeleting] = useState(false);
   const [enablingReminders, setEnablingReminders] = useState(false);
+  const [editingVisible, setEditingVisible] = useState(false);
 
   const createdLabel = useMemo(() => formatTimestamp(itinerary.createdAt), [itinerary.createdAt]);
   const updatedLabel = useMemo(() => formatTimestamp(itinerary.updatedAt), [itinerary.updatedAt]);
@@ -137,6 +140,14 @@ export default function ItineraryDetailScreen({ itinerary, onBack, onDelete }: P
           <Text style={styles.backButtonText}>‹ Saved itineraries</Text>
         </Pressable>
         <View style={styles.headerActions}>
+          {onEdit ? (
+            <Pressable
+              onPress={() => setEditingVisible(true)}
+              style={({ pressed }) => [styles.mapButton, pressed ? styles.pressed : null]}
+            >
+              <Text style={styles.mapButtonText}>Edit</Text>
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={handleReminders}
             disabled={enablingReminders}
@@ -198,6 +209,15 @@ export default function ItineraryDetailScreen({ itinerary, onBack, onDelete }: P
           <Text style={styles.bodyText}>{itinerary.text}</Text>
         </View>
       </ScrollView>
+
+      {onEdit ? (
+        <EditItineraryModal
+          visible={editingVisible}
+          itinerary={itinerary}
+          onSave={async (updates) => onEdit(itinerary.id, updates)}
+          onClose={() => setEditingVisible(false)}
+        />
+      ) : null}
     </View>
   );
 }

@@ -1,36 +1,19 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { theme } from '../../../config/theme';
 import type { SavedItineraryRecord } from '../../../store/itinerary.store';
 
-function formatDateLabel(startISO: string | null, endISO: string | null): string | null {
-  if (!startISO || !endISO) return null;
-
-  const start = new Date(`${startISO}T00:00:00`);
-  const end = new Date(`${endISO}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-
-  const sameMonth = start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear();
-  const startMonth = start.toLocaleString(undefined, { month: 'short' });
-  const endMonth = end.toLocaleString(undefined, { month: 'short' });
-
-  if (sameMonth) {
-    return `${startMonth} ${start.getDate()}–${end.getDate()}, ${end.getFullYear()}`;
-  }
-
-  return `${startMonth} ${start.getDate()} – ${endMonth} ${end.getDate()}, ${end.getFullYear()}`;
+function getTodayISO() {
+  const now = new Date();
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-');
 }
 
-function formatDaysLabel(startISO: string | null, endISO: string | null): string | null {
-  if (!startISO || !endISO) return null;
-
-  const start = new Date(`${startISO}T00:00:00`);
-  const end = new Date(`${endISO}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-
-  const diffMs = end.getTime() - start.getTime();
-  const days = Math.max(1, Math.round(diffMs / (24 * 60 * 60 * 1000)) + 1);
-  return `${days} day${days > 1 ? 's' : ''}`;
+function isTripEnded(tripEnd?: string | null) {
+  if (!tripEnd) return false;
+  return tripEnd < getTodayISO();
 }
 
 export default function ItineraryCard({
@@ -42,8 +25,7 @@ export default function ItineraryCard({
   selected?: boolean;
   onPress: () => void;
 }) {
-  const daysLabel = formatDaysLabel(item.tripStart, item.tripEnd);
-  const dateLabel = formatDateLabel(item.tripStart, item.tripEnd);
+  const ended = isTripEnded(item.tripEnd);
 
   return (
     <Pressable
@@ -56,36 +38,20 @@ export default function ItineraryCard({
     >
       <View style={styles.headerRow}>
         <Text style={styles.title} numberOfLines={2}>
-          {item.title}
+          {item.title || 'Saved itinerary'}
         </Text>
-        {selected ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>Open</Text>
-          </View>
-        ) : null}
-      </View>
 
-      {daysLabel || dateLabel ? (
-        <View style={styles.metaRow}>
-          {daysLabel ? (
-            <View style={styles.metaChip}>
-              <Text style={styles.metaChipText}>{daysLabel}</Text>
-            </View>
-          ) : null}
-          {dateLabel ? (
-            <View style={styles.metaChip}>
-              <Text style={styles.metaChipText}>{dateLabel}</Text>
+        <View style={styles.badges}>
+          {ended ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>Ended</Text>
             </View>
           ) : null}
         </View>
-      ) : null}
+      </View>
 
-      <Text style={styles.promptLabel}>Request</Text>
-      <Text style={styles.prompt} numberOfLines={2}>
-        {item.prompt || 'Saved from travel chat'}
-      </Text>
-      <Text numberOfLines={5} style={styles.preview}>
-        {item.text}
+      <Text style={styles.dateText} numberOfLines={1}>
+        {item.tripStart && item.tripEnd ? `${item.tripStart} → ${item.tripEnd}` : 'No dates'}
       </Text>
     </Pressable>
   );
@@ -93,80 +59,69 @@ export default function ItineraryCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: theme.radius.xl,
+    width: '100%',
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.sm,
-    ...theme.shadow.soft,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   cardSelected: {
-    borderColor: theme.colors.borderStrong,
-    backgroundColor: theme.colors.surfaceSoft,
+    borderColor: 'rgba(0, 208, 132, 0.75)',
+    backgroundColor: '#F3FFFA',
+    shadowColor: '#00D084',
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 3,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: theme.spacing.sm,
+    gap: 10,
+    marginBottom: 4,
   },
   title: {
     flex: 1,
-    color: theme.colors.text,
-    fontSize: theme.fontSize.md,
-    fontWeight: '800',
-    lineHeight: 22,
+    color: '#1A1A1A',
+    fontSize: 15,
+    fontWeight: '900',
+    lineHeight: 21,
+  },
+  badges: {
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
   },
   badge: {
-    borderRadius: theme.radius.pill,
-    backgroundColor: theme.colors.primarySoft,
+    minHeight: 24,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    paddingHorizontal: theme.spacing.sm,
-    paddingVertical: 6,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#F1F3F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   badgeText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
+    color: '#2B2B2B',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  dateText: {
+    color: '#667085',
+    fontSize: 13,
     fontWeight: '800',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: theme.spacing.sm,
-  },
-  metaChip: {
-    borderRadius: theme.radius.pill,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: 7,
-  },
-  metaChipText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    fontWeight: '700',
-  },
-  promptLabel: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.xs,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-  },
-  prompt: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 19,
-  },
-  preview: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 20,
+    lineHeight: 18,
   },
   pressed: {
-    opacity: 0.84,
+    opacity: 0.86,
   },
 });

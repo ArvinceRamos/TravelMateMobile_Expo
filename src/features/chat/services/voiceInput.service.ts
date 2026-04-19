@@ -97,10 +97,10 @@ export async function requestVoicePermission(): Promise<{
   };
 }
 
-export function startVoiceRecognition() {
+export function startVoiceRecognition(opts: { continuous?: boolean } = {}) {
   const options: SpeechRecognitionOptions = {
     interimResults: true,
-    continuous: false,
+    continuous: opts.continuous === true,
     maxAlternatives: 1,
   };
 

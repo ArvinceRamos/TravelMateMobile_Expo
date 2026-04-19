@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
-import AppScreen from '../../../components/common/AppScreen';
 import { theme } from '../../../config/theme';
 import { useItineraryStore } from '../../../store/itinerary.store';
 import { useMapStore } from '../../../store/map.store';
@@ -17,9 +19,7 @@ import type { LatLng, PlaceSuggestion, ResolvedPlace, RouteResult } from '../../
 import { buildRoute, getMapsApiKeyStatus, resolvePlace } from '../../../services/api/maps';
 import { approxDistanceKm, deriveAnchorLabel } from '../logic/routeParsing';
 import { parseItineraryStops } from '../logic/itineraryStops';
-import PlaceCard from '../components/PlaceCard';
 import PlaceSearchInput from '../components/PlaceSearchInput';
-import RouteCard from '../components/RouteCard';
 import TransportModeTabs from '../components/TransportModeTabs';
 
 const DEFAULT_REGION = {
@@ -31,6 +31,7 @@ const DEFAULT_REGION = {
 
 type PreviewStopRecord = Record<string, unknown>;
 type PreviewAnchorRecord = Record<string, unknown>;
+type PanelMode = 'itineraries' | 'itineraries-collapsed' | 'directions' | 'directions-collapsed' | null;
 
 type ResolvedStop = {
   id: string;
@@ -141,7 +142,48 @@ function buildAnchorLabel(
   ];
 
   const direct = candidates.find((value) => typeof value === 'string' && String(value).trim());
-  if (direct) return String(direct).trim();
+
+  if (direct) {
+    let base = String(direct).trim();
+
+    const anchorCity = stringValue(sourceAnchor?.city);
+    const anchorCountry = stringValue(sourceAnchor?.country);
+
+    if (base.includes(',')) return base;
+
+    if (anchorCity || anchorCountry) {
+      const parts = [base, anchorCity, anchorCountry].filter(Boolean);
+      return parts.join(', ');
+    }
+
+    const lower = `${base}\n${sourceLabel}\n${sourceText}`.toLowerCase();
+    const countryHints: Array<[RegExp, string]> = [
+      [/\bmanila\b|\bintramuros\b|\bmakati\b|\bbgc\b|\btaguig\b|\bquezon city\b|\bpasay\b|\bmalate\b|\bermita\b|\bbinondo\b|\brizal park\b/, ', Manila, Philippines'],
+      [/\bcebu\b|\bmactan\b|\blapu-?lapu\b|\bmandaue\b/, ', Cebu, Philippines'],
+      [/\bboracay\b|\bkalibo\b|\bcaticlan\b/, ', Aklan, Philippines'],
+      [/\bpalawan\b|\bel nido\b|\bcoron\b|\bpuerto princesa\b/, ', Palawan, Philippines'],
+      [/\bbaguio\b|\bbenguet\b/, ', Benguet, Philippines'],
+      [/\bsiargao\b|\bsurigao\b/, ', Surigao, Philippines'],
+      [/\bdavao\b/, ', Davao, Philippines'],
+      [/\bphilippin|\bphp\b/, ', Philippines'],
+      [/\btokyo\b|\bshibuya\b|\bshinjuku\b|\bharajuku\b|\bakihabara\b|\bginza\b/, ', Tokyo, Japan'],
+      [/\bosaka\b|\bdontonbori\b|\bnamba\b/, ', Osaka, Japan'],
+      [/\bkyoto\b|\bfushimi\b|\barashiyama\b/, ', Kyoto, Japan'],
+      [/\bbangkok\b|\bsukhumvit\b|\bsilom\b|\bkhao san\b/, ', Bangkok, Thailand'],
+      [/\bsingapore\b|\bsentosa\b|\borchard\b|\bmarina bay\b/, ', Singapore'],
+      [/\bbali\b|\bubud\b|\bseminyak\b|\bkuta\b/, ', Bali, Indonesia'],
+      [/\bhong kong\b|\bkowloon\b|\btsim sha tsui\b/, ', Hong Kong'],
+      [/\bseoul\b|\bmyeongdong\b|\bgangnam\b|\bhongdae\b/, ', Seoul, South Korea'],
+    ];
+
+    for (const [pattern, suffix] of countryHints) {
+      if (pattern.test(lower)) {
+        return `${base}${suffix}`;
+      }
+    }
+
+    return base;
+  }
 
   if (sourceText) {
     const derived = deriveAnchorLabel({ title: sourceLabel || '', text: sourceText });
@@ -171,8 +213,11 @@ function normalizeStructuredStops(
       const day = dayFromStop(row);
       const order = orderFromStop(row, index);
 
+      const cleanLabel = stripActivitySuffix(label);
       const fallbackParts = [label, area, city, country].filter(Boolean);
-      const query = stringValue(row.query) || fallbackParts.join(', ') || anchorQuery;
+      const cleanFallbackParts = [cleanLabel, area, city, country].filter(Boolean);
+      const rawQuery = stringValue(row.query);
+      const query = (rawQuery ? stripActivityFromQuery(rawQuery) : '') || rawQuery || cleanFallbackParts.join(', ') || fallbackParts.join(', ') || anchorQuery;
       const isStructured = Boolean(
         row.isStructured ||
           row.isExact ||
@@ -201,20 +246,55 @@ function normalizeStructuredStops(
     .filter(Boolean) as StopCandidate[];
 }
 
+function stripActivitySuffix(name: string): string {
+  const raw = String(name || '').trim();
+  const suffixes = /\s+(walking tour|food crawl|food trip|food tour|day tour|city tour|guided tour|bike tour|pub crawl|bar crawl|bar hop|market tour|night tour|tour|crawl)$/i;
+  const stripped = raw.replace(suffixes, '').trim();
+  return stripped.length >= 3 ? stripped : raw;
+}
+
+function stripActivityFromQuery(query: string): string {
+  const parts = query.split(',').map((p) => p.trim());
+  if (!parts.length) return query;
+  parts[0] = stripActivitySuffix(parts[0]);
+  const result = parts.filter(Boolean).join(', ');
+  return result.length >= 3 ? result : query;
+}
+
 function buildStopQueries(stop: StopCandidate, anchorLabel: string): string[] {
   const label = String(stop.label || '').trim();
   const area = String(stop.area || '').trim();
   const city = String(stop.city || '').trim();
   const country = String(stop.country || '').trim();
   const base = String(stop.baseQuery || '').trim();
+  const strippedLabel = stripActivitySuffix(label);
+  const strippedBase = stripActivityFromQuery(base);
+  const isActivity = strippedLabel !== label || strippedBase !== base;
 
-  const values = [
-    base,
-    [label, area, city, country].filter(Boolean).join(', '),
-    [label, city, country].filter(Boolean).join(', '),
-    anchorLabel ? `${label}, ${anchorLabel}` : '',
-    label,
-  ].filter(Boolean);
+  let values: string[];
+
+  if (isActivity) {
+    values = [
+      strippedBase,
+      [strippedLabel, area, city, country].filter(Boolean).join(', '),
+      [strippedLabel, city, country].filter(Boolean).join(', '),
+      anchorLabel ? `${strippedLabel}, ${anchorLabel}` : '',
+      strippedLabel,
+      base,
+      [label, area, city, country].filter(Boolean).join(', '),
+      [label, city, country].filter(Boolean).join(', '),
+      anchorLabel ? `${label}, ${anchorLabel}` : '',
+      label,
+    ].filter(Boolean);
+  } else {
+    values = [
+      base,
+      [label, area, city, country].filter(Boolean).join(', '),
+      [label, city, country].filter(Boolean).join(', '),
+      anchorLabel ? `${label}, ${anchorLabel}` : '',
+      label,
+    ].filter(Boolean);
+  }
 
   return [...new Set(values.map((value) => String(value).trim()).filter((value) => value.length >= 3))];
 }
@@ -250,7 +330,20 @@ function sortStops<T extends { day?: number | null; order?: number | null }>(row
   });
 }
 
+function formatTripDateLine(start?: string | null, end?: string | null) {
+  const left = String(start || '').trim();
+  const right = String(end || '').trim();
+
+  if (left && right) return `${left} → ${right}`;
+  if (left) return left;
+  if (right) return right;
+  return 'No trip dates yet';
+}
+
+const SCREEN_HEIGHT = Dimensions.get('window').height;
+
 export default function MapScreen() {
+  const insets = useSafeAreaInsets();
   const travelMode = useMapStore((state) => state.travelMode);
   const originQuery = useMapStore((state) => state.originQuery);
   const destinationQuery = useMapStore((state) => state.destinationQuery);
@@ -267,6 +360,10 @@ export default function MapScreen() {
   const setActiveItinerary = useMapStore((state) => state.setActiveItinerary);
 
   const itinerary = useItineraryStore((state) => state.getItineraryById(activeItineraryId));
+  const itineraryOrder = useItineraryStore((state) => state.itineraryOrder);
+  const itinerariesById = useItineraryStore((state) => state.itinerariesById);
+  const selectItinerary = useItineraryStore((state) => state.selectItinerary);
+
   const mapRef = useRef<MapView | null>(null);
   const routeRequestIdRef = useRef(0);
   const stopRequestIdRef = useRef(0);
@@ -283,6 +380,9 @@ export default function MapScreen() {
   const [mapReady, setMapReady] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [showTileLoadWarning, setShowTileLoadWarning] = useState(false);
+  const [activePanel, setActivePanel] = useState<PanelMode>('itineraries');
+  const [itinerarySearch, setItinerarySearch] = useState('');
+  const [showItineraryRoute, setShowItineraryRoute] = useState(true);
 
   const mapsKeyStatus = getMapsApiKeyStatus();
 
@@ -356,6 +456,23 @@ export default function MapScreen() {
 
   const previewStops = useMemo<StopCandidate[]>(() => activeMapSource.stops, [activeMapSource.stops]);
 
+  const savedItineraries = useMemo(
+    () => itineraryOrder.map((id) => itinerariesById[id]).filter(Boolean),
+    [itinerariesById, itineraryOrder],
+  );
+
+  const filteredItineraries = useMemo(() => {
+    const query = itinerarySearch.trim().toLowerCase();
+    if (!query) return savedItineraries;
+
+    return savedItineraries.filter((item) => {
+      const title = String(item?.title || '').toLowerCase();
+      const start = String(item?.tripStart || '').toLowerCase();
+      const end = String(item?.tripEnd || '').toLowerCase();
+      return title.includes(query) || start.includes(query) || end.includes(query);
+    });
+  }, [itinerarySearch, savedItineraries]);
+
   useEffect(() => {
     if (!mapReady || mapLoaded || !mapsKeyStatus.available) {
       setShowTileLoadWarning(false);
@@ -414,7 +531,7 @@ export default function MapScreen() {
 
     resolvePlace({
       query: anchorLabel,
-      bias: currentLocation?.location || originPlace?.location || null,
+      bias: null,
       restrictToCircle: false,
       radiusMeters: 50000,
     })
@@ -429,7 +546,7 @@ export default function MapScreen() {
     return () => {
       cancelled = true;
     };
-  }, [activeMapSource.anchor, anchorLabel, currentLocation?.location, originPlace?.location]);
+  }, [activeMapSource.anchor, anchorLabel]);
 
   const handleUseCurrentLocation = useCallback(async () => {
     setLoadingLocation(true);
@@ -507,7 +624,9 @@ export default function MapScreen() {
     setAnchorCenter(null);
     clearPreview();
     setActiveItinerary(null);
-  }, [clearManualRoute, clearPreview, setActiveItinerary]);
+    selectItinerary(null);
+    setItinerarySearch('');
+  }, [clearManualRoute, clearPreview, selectItinerary, setActiveItinerary]);
 
   useEffect(() => {
     if (!originPlace?.location || !destinationPlace?.location) {
@@ -531,6 +650,7 @@ export default function MapScreen() {
         if (requestId !== routeRequestIdRef.current) return;
         setRouteResult(result);
         focusMap(result.polyline);
+        setActivePanel('directions-collapsed');
       })
       .catch((error) => {
         if (requestId !== routeRequestIdRef.current) return;
@@ -563,8 +683,9 @@ export default function MapScreen() {
       const seen = new Set<string>();
       const center = anchorCenter || currentLocation?.location || originPlace?.location || null;
       let failedCount = 0;
+      let idx = 0;
 
-      for (const stop of sourceStops) {
+      const resolveOne = async (stop: StopCandidate): Promise<void> => {
         if (stop.location && Number.isFinite(stop.location.lat) && Number.isFinite(stop.location.lng)) {
           const hydrated = {
             id: stop.id,
@@ -582,55 +703,71 @@ export default function MapScreen() {
             results.push(hydrated);
             seen.add(hydratedKey);
           }
-          continue;
+          return;
         }
 
+        const baseQuery = String(stop.baseQuery || stop.label || '').trim();
+        if (!baseQuery || baseQuery.length < 4) {
+          failedCount += 1;
+          return;
+        }
+
+        const badQueryPatterns = [/^breakfast$/i, /^lunch$/i, /^dinner$/i, /^rest$/i, /^free time$/i, /^shopping$/i, /^travel$/i, /^commute$/i];
+        if (badQueryPatterns.some((rx) => rx.test(baseQuery))) {
+          failedCount += 1;
+          return;
+        }
+
+        const queries = stop.isStructured
+          ? buildStopQueries(stop, anchorLabel)
+          : [anchorLabel ? `${baseQuery}, ${anchorLabel}` : baseQuery];
+
         let matched: ResolvedPlace | null = null;
+        let matchedQuery = queries[0] || baseQuery;
 
-        if (stop.placeId) {
+        for (const q of queries) {
+          if (matched) break;
+
           try {
-            const resolvedByPlaceId = await resolvePlace({
-              placeId: stop.placeId,
-              query: stop.baseQuery || stop.label,
+            matched = await resolvePlace({
+              query: q,
               bias: center,
-              restrictToCircle: false,
+              restrictToCircle: true,
+              radiusMeters: 50000,
             });
-
-            if (!center || approxDistanceKm(resolvedByPlaceId.location, center) <= 150) {
-              matched = resolvedByPlaceId;
-            }
           } catch {
             matched = null;
           }
-        }
 
-        if (!matched) {
-          const queries = buildStopQueries(stop, anchorLabel);
+          if (matched && center && approxDistanceKm(matched.location, center) > 80) {
+            matched = null;
+          }
 
-          for (const query of queries) {
+          if (!matched) {
             try {
-              const resolved = await resolvePlace({
-                query,
+              matched = await resolvePlace({
+                query: q,
                 bias: center,
-                restrictToCircle: true,
+                restrictToCircle: false,
                 radiusMeters: 50000,
               });
-
-              if (center && approxDistanceKm(resolved.location, center) > 150) {
-                continue;
-              }
-
-              matched = resolved;
-              break;
             } catch {
-              // keep trying fallback queries
+              matched = null;
             }
+
+            if (matched && center && approxDistanceKm(matched.location, center) > 80) {
+              matched = null;
+            }
+          }
+
+          if (matched) {
+            matchedQuery = q;
           }
         }
 
         if (!matched) {
           failedCount += 1;
-          continue;
+          return;
         }
 
         const nextStop = {
@@ -638,7 +775,7 @@ export default function MapScreen() {
           day: stop.day,
           order: stop.order,
           label: stop.label,
-          baseQuery: stop.baseQuery,
+          baseQuery: matchedQuery,
           isStructured: stop.isStructured,
           placeId: stop.placeId || null,
           location: matched.location,
@@ -649,7 +786,17 @@ export default function MapScreen() {
           results.push(nextStop);
           seen.add(nextKey);
         }
-      }
+      };
+
+      const workers = Array.from({ length: 3 }, async () => {
+        while (idx < sourceStops.length) {
+          const myIndex = idx;
+          idx += 1;
+          await resolveOne(sourceStops[myIndex]);
+        }
+      });
+
+      await Promise.allSettled(workers);
 
       if (requestId !== stopRequestIdRef.current) return;
 
@@ -658,9 +805,9 @@ export default function MapScreen() {
       setStopsLoading(false);
 
       if (!sortedResults.length) {
-        setStopsError('Could not map itinerary stops yet. Open the itinerary and try a more specific route query.');
+        setStopsError('Could not map itinerary stops yet. Try editing stops to include clearer place names.');
       } else if (failedCount > 0) {
-        setStopsError(`Mapped ${sortedResults.length} stop${sortedResults.length > 1 ? 's' : ''}. Skipped ${failedCount} stop${failedCount > 1 ? 's' : ''} that were too vague to place safely.`);
+        setStopsError(`Mapped ${sortedResults.length} stop${sortedResults.length > 1 ? 's' : ''}. Skipped ${failedCount} that were too vague.`);
       } else {
         setStopsError(null);
       }
@@ -676,316 +823,725 @@ export default function MapScreen() {
     });
   }, [anchorCenter, anchorLabel, currentLocation?.location, focusMap, originPlace?.location, previewStops]);
 
-  const showItineraryPolyline = visibleStops.length > 1;
+  const showItineraryPolyline = showItineraryRoute && visibleStops.length > 1;
+
+  const isDirectionsMode = activePanel === 'directions' || activePanel === 'directions-collapsed';
+  const topSearchValue = isDirectionsMode ? destinationQuery : itinerarySearch;
+  const topSearchPlaceholder = 'Search a city, landmark, or place...';
+
+  const topSearchHelper = useMemo(() => {
+    if (activePanel === 'directions' || activePanel === 'directions-collapsed') {
+      if (routeLoading) return 'Building route…';
+      if (routeResult) return `${routeResult.durationText}${routeResult.distanceText ? ` • ${routeResult.distanceText}` : ''}`;
+      return 'Search a destination or choose one below.';
+    }
+
+    if (activeMapSource.kind === 'preview') return 'Map preview is using the latest chat reply.';
+    if (itineraryLabel) return `Showing ${itineraryLabel}.`;
+    return 'Select a saved itinerary to show it on the map.';
+  }, [activeMapSource.kind, activePanel, itineraryLabel, routeLoading, routeResult]);
+
+  const handleTopSearchPress = useCallback(() => {
+    if (activePanel === 'directions' || activePanel === 'directions-collapsed') {
+      if (routeResult?.polyline?.length) {
+        focusMap(routeResult.polyline);
+        return;
+      }
+
+      if (destinationPlace?.location) {
+        focusMap([destinationPlace.location]);
+      }
+      return;
+    }
+
+    const first = filteredItineraries[0];
+    if (!first) return;
+    setActiveItinerary(first.id);
+    selectItinerary(first.id);
+    setSelectedDay('all');
+  }, [activePanel, destinationPlace?.location, filteredItineraries, focusMap, routeResult, selectItinerary, setActiveItinerary]);
 
   return (
-    <AppScreen>
-      <ScrollView
-        contentContainerStyle={styles.container}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <MapView
+        ref={mapRef}
+        provider={PROVIDER_GOOGLE}
+        style={styles.map}
+        initialRegion={DEFAULT_REGION}
+        mapType="standard"
+        loadingEnabled
+        onMapReady={() => setMapReady(true)}
+        onMapLoaded={() => {
+          setMapLoaded(true);
+          setShowTileLoadWarning(false);
+        }}
       >
-        <View style={styles.heroCard}>
-          <Text style={styles.eyebrow}>Phase 8</Text>
-          <Text style={styles.title}>Maps and route guidance</Text>
-          <Text style={styles.subtitle}>
-            Native map rendering, real place search, route preview, and itinerary handoff all live in one stable mobile flow.
-          </Text>
-          {!mapsKeyStatus.available ? (
-            <Text style={styles.warningText}>
-              Missing EXPO_PUBLIC_GOOGLE_MAPS_API_KEY. Add the same Google Maps key used by the web app, then restart Expo.
-            </Text>
-          ) : null}
-          {showTileLoadWarning ? (
-            <Text style={styles.warningText}>
-              Map SDK started, but the base tiles still did not load. This usually points to a Google Cloud key restriction mismatch for Maps SDK for Android, not a React Native layout issue.
-            </Text>
-          ) : null}
-        </View>
-
-        <View style={styles.mapCard}>
-          <MapView
-            ref={mapRef}
-            provider={PROVIDER_GOOGLE}
-            style={styles.map}
-            initialRegion={DEFAULT_REGION}
-            mapType="standard"
-            loadingEnabled
-            onMapReady={() => setMapReady(true)}
-            onMapLoaded={() => {
-              setMapLoaded(true);
-              setShowTileLoadWarning(false);
-            }}
+        {originPlace?.location ? (
+          <Marker coordinate={{ latitude: originPlace.location.lat, longitude: originPlace.location.lng }} title="Origin" pinColor="#27C383" />
+        ) : null}
+        {destinationPlace?.location ? (
+          <Marker coordinate={{ latitude: destinationPlace.location.lat, longitude: destinationPlace.location.lng }} title="Destination" pinColor="#F97316" />
+        ) : null}
+        {visibleStops.map((stop, index) => (
+          <Marker
+            key={`${stop.id}-${stop.day ?? 'no-day'}-${stop.order ?? 'no-order'}-${index}`}
+            coordinate={{ latitude: stop.location.lat, longitude: stop.location.lng }}
+            title={`${index + 1}. ${stop.label}`}
+            description={stop.day ? `Day ${stop.day}` : 'Itinerary stop'}
           >
-            {originPlace?.location ? (
-              <Marker coordinate={{ latitude: originPlace.location.lat, longitude: originPlace.location.lng }} title="Origin" pinColor="#3DD598" />
-            ) : null}
-            {destinationPlace?.location ? (
-              <Marker coordinate={{ latitude: destinationPlace.location.lat, longitude: destinationPlace.location.lng }} title="Destination" pinColor="#FF6B6B" />
-            ) : null}
-            {visibleStops.map((stop, index) => (
-              <Marker
-                key={`${stop.id}-${stop.day ?? 'no-day'}-${stop.order ?? 'no-order'}-${index}`}
-                coordinate={{ latitude: stop.location.lat, longitude: stop.location.lng }}
-                title={stop.label}
-                description={stop.day ? `Day ${stop.day}` : 'Itinerary stop'}
-              />
-            ))}
-            {showItineraryPolyline ? (
-              <Polyline coordinates={visibleStops.map((point) => ({ latitude: point.location.lat, longitude: point.location.lng }))} strokeWidth={3} strokeColor="#F6C453" />
-            ) : routeResult?.polyline?.length ? (
-              <Polyline coordinates={routeResult.polyline.map((point) => ({ latitude: point.lat, longitude: point.lng }))} strokeWidth={4} strokeColor="#4DA3FF" />
-            ) : null}
-          </MapView>
+            <View style={styles.numberedPin}>
+              <Text style={styles.numberedPinText}>{index + 1}</Text>
+            </View>
+          </Marker>
+        ))}
+        {showItineraryPolyline ? (
+          <Polyline coordinates={visibleStops.map((point) => ({ latitude: point.location.lat, longitude: point.location.lng }))} strokeWidth={3} strokeColor="#F6C453" />
+        ) : routeResult?.polyline?.length ? (
+          <Polyline coordinates={routeResult.polyline.map((point) => ({ latitude: point.lat, longitude: point.lng }))} strokeWidth={4} strokeColor="#4DA3FF" />
+        ) : null}
+      </MapView>
+
+      <View pointerEvents="box-none" style={[styles.overlay, { top: insets.top + 8 }]}>
+        <View style={styles.topBar}>
+          <TextInput
+            value={topSearchValue}
+            onChangeText={(value) => {
+              if (activePanel === 'directions' || activePanel === 'directions-collapsed') {
+                setRouteDraft({ destinationQuery: value });
+                setDestinationPlace(null);
+                setRouteError(null);
+                setRouteResult(null);
+              } else {
+                setItinerarySearch(value);
+              }
+            }}
+            placeholder={topSearchPlaceholder}
+            placeholderTextColor="#9CA3AF"
+            style={styles.topSearchInput}
+          />
+          <Pressable
+            onPress={() => {
+              if (activePanel === 'itineraries') setActivePanel('itineraries-collapsed');
+              else if (activePanel === 'itineraries-collapsed') setActivePanel(null);
+              else setActivePanel('itineraries');
+            }}
+            style={({ pressed }) => [styles.segmentButton, (activePanel === 'itineraries' || activePanel === 'itineraries-collapsed') ? styles.segmentButtonActive : null, pressed ? styles.pressed : null]}
+          >
+            <Text style={styles.segmentButtonText}>🗂️</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (activePanel === 'directions') setActivePanel('directions-collapsed');
+              else if (activePanel === 'directions-collapsed') setActivePanel(null);
+              else setActivePanel('directions');
+            }}
+            style={({ pressed }) => [styles.segmentButton, (activePanel === 'directions' || activePanel === 'directions-collapsed') ? styles.segmentButtonActive : null, pressed ? styles.pressed : null]}
+          >
+            <Text style={styles.segmentButtonText}>🧭</Text>
+          </Pressable>
+          <Pressable onPress={handleTopSearchPress} style={({ pressed }) => [styles.searchButtonInline, pressed ? styles.pressed : null]}>
+            <Text style={styles.segmentButtonText}>🔍</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.sectionCard}>
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={styles.sectionTitle}>Build a route</Text>
-              <Text style={styles.metaText}>Set an origin, pick a destination, then switch transport modes without ghost routes.</Text>
-            </View>
-            <Pressable onPress={handleUseCurrentLocation} style={({ pressed }) => [styles.primaryButton, pressed ? styles.pressed : null]}>
-              {loadingLocation ? <ActivityIndicator color={theme.colors.text} size="small" /> : <Text style={styles.primaryButtonText}>Use my location</Text>}
-            </Pressable>
-          </View>
+        {activePanel === 'itineraries' ? (
+          <ScrollView style={styles.panelScroller} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            <View style={styles.panelCard}>
+              <View style={styles.panelHeader}>
+                <Text style={styles.panelTitle}>Itineraries on Map</Text>
+                <View style={styles.panelHeaderActions}>
+                  <Pressable onPress={clearAllMapState} style={({ pressed }) => [styles.chipButton, pressed ? styles.pressed : null]}>
+                    <Text style={styles.chipButtonText}>Clear</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setActivePanel(null)} style={({ pressed }) => [styles.iconButton, pressed ? styles.pressed : null]}>
+                    <Text style={styles.iconButtonText}>×</Text>
+                  </Pressable>
+                </View>
+              </View>
 
-          <TransportModeTabs value={travelMode} onChange={setTravelMode} />
+              <Text style={styles.panelSectionLabel}>Select itinerary</Text>
+              <View style={styles.panelList}>
+                {filteredItineraries.length === 0 ? (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyText}>No saved itineraries match this search yet.</Text>
+                  </View>
+                ) : (
+                  filteredItineraries.map((item) => {
+                    const active = item.id === activeItineraryId;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => {
+                          setActiveItinerary(item.id);
+                          selectItinerary(item.id);
+                          setSelectedDay('all');
+                          setActivePanel('itineraries-collapsed');
+                        }}
+                        style={({ pressed }) => [styles.itineraryRow, active ? styles.itineraryRowActive : null, pressed ? styles.pressed : null]}
+                      >
+                        <Text style={styles.itineraryRowTitle}>{item.title}</Text>
+                        <Text style={styles.itineraryRowSub}>{formatTripDateLine(item.tripStart, item.tripEnd)}</Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
 
-          <PlaceSearchInput
-            label="Origin"
-            placeholder="Search origin"
-            value={originQuery}
-            bias={currentLocation?.location || anchorCenter || null}
-            onChangeText={(value) => {
-              setRouteDraft({ originQuery: value });
-              setOriginPlace(null);
-              setRouteError(null);
-              setRouteResult(null);
-            }}
-            onSelect={(item) => handleResolveSelection('origin', item)}
-          />
+              {!!topSearchHelper && <Text style={styles.panelHint}>{topSearchHelper}</Text>}
 
-          <PlaceSearchInput
-            label="Destination"
-            placeholder="Search destination"
-            value={destinationQuery}
-            bias={originPlace?.location || currentLocation?.location || anchorCenter || null}
-            onChangeText={(value) => {
-              setRouteDraft({ destinationQuery: value });
-              setDestinationPlace(null);
-              setRouteError(null);
-              setRouteResult(null);
-            }}
-            onSelect={(item) => handleResolveSelection('destination', item)}
-          />
+              {availableDays.length > 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
+                  <Pressable onPress={() => setSelectedDay('all')} style={({ pressed }) => [styles.dayChip, selectedDay === 'all' ? styles.dayChipActive : null, pressed ? styles.pressed : null]}>
+                    <Text style={styles.dayChipText}>All days</Text>
+                  </Pressable>
+                  {availableDays.map((day) => (
+                    <Pressable
+                      key={day}
+                      onPress={() => setSelectedDay(day)}
+                      style={({ pressed }) => [styles.dayChip, selectedDay === day ? styles.dayChipActive : null, pressed ? styles.pressed : null]}
+                    >
+                      <Text style={styles.dayChipText}>Day {day}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
 
-          <View style={styles.placeGrid}>
-            <PlaceCard
-              title="Origin"
-              value={originPlace?.description || originQuery}
-              helper={originPlace?.location ? 'Pinned on the current map.' : 'Search a place or use your current location.'}
-            />
-            <PlaceCard
-              title="Destination"
-              value={destinationPlace?.description || destinationQuery}
-              helper={destinationPlace?.location ? 'Pinned on the current map.' : 'Search a destination to preview a route.'}
-            />
-          </View>
-        </View>
-
-        <RouteCard route={routeResult} error={routeError} loading={routeLoading} onClear={clearManualRoute} />
-
-        <View style={styles.sectionCard}>
-          <View style={styles.rowBetween}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sectionTitle}>Itinerary handoff</Text>
-              <Text style={styles.metaText}>
-                {itineraryLabel
-                  ? `Showing map context for ${itineraryLabel}.`
-                  : activeMapSource.kind === 'preview'
-                    ? 'Using map stop data from the latest chat reply.'
-                    : 'No itinerary or map preview is active right now.'}
-              </Text>
-              {anchorLabel ? <Text style={styles.metaSubtle}>Anchor: {anchorLabel}</Text> : null}
-            </View>
-            <Pressable onPress={clearAllMapState} style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}>
-              <Text style={styles.secondaryButtonText}>Reset map</Text>
-            </Pressable>
-          </View>
-
-          {availableDays.length > 0 ? (
-            <View style={styles.dayRow}>
-              <Pressable onPress={() => setSelectedDay('all')} style={({ pressed }) => [styles.dayChip, selectedDay === 'all' ? styles.dayChipActive : null, pressed ? styles.pressed : null]}>
-                <Text style={styles.dayChipText}>All days</Text>
-              </Pressable>
-              {availableDays.map((day) => (
-                <Pressable
-                  key={day}
-                  onPress={() => setSelectedDay(day)}
-                  style={({ pressed }) => [styles.dayChip, selectedDay === day ? styles.dayChipActive : null, pressed ? styles.pressed : null]}
-                >
-                  <Text style={styles.dayChipText}>Day {day}</Text>
+              <View style={styles.routeToggleRow}>
+                <Pressable onPress={() => setShowItineraryRoute((v) => !v)} style={({ pressed }) => [styles.routeCheckbox, pressed ? styles.pressed : null]}>
+                  <View style={[styles.checkboxBox, showItineraryRoute ? styles.checkboxBoxChecked : null]}>
+                    {showItineraryRoute ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                  </View>
+                  <Text style={styles.routeToggleLabel}>Route</Text>
                 </Pressable>
-              ))}
+                {!stopsLoading && visibleStops.length > 0 ? (
+                  <Text style={styles.inlineMeta}>{visibleStops.length} stop{visibleStops.length !== 1 ? 's' : ''} shown</Text>
+                ) : null}
+              </View>
+
+              {stopsLoading ? <Text style={styles.inlineMeta}>Resolving itinerary stops…</Text> : null}
+              {stopsError ? <Text style={styles.inlineWarning}>{stopsError}</Text> : null}
             </View>
-          ) : null}
+          </ScrollView>
+        ) : null}
 
-          {stopsLoading ? <Text style={styles.metaText}>Resolving itinerary stops on the map…</Text> : null}
-          {stopsError ? <Text style={styles.warningText}>{stopsError}</Text> : null}
-          {!stopsLoading && visibleStops.length === 0 ? (
-            <Text style={styles.metaText}>No itinerary stops are active yet. Save an itinerary or open Maps from a chat reply with map payload.</Text>
-          ) : null}
+        {activePanel === 'itineraries-collapsed' ? (
+          <View style={styles.panelCard}>
+            {!!topSearchHelper && <Text style={styles.panelHint}>{topSearchHelper}</Text>}
 
-          {visibleStops.map((stop, index) => (
-            <PlaceCard
-              key={`${stop.id}-${stop.day ?? 'no-day'}-${stop.order ?? 'no-order'}-${index}`}
-              title={stop.day ? `Day ${stop.day}` : 'Stop'}
-              value={stop.label}
-              helper={`${stop.location.lat.toFixed(4)}, ${stop.location.lng.toFixed(4)}`}
-            />
-          ))}
+            {availableDays.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
+                <Pressable onPress={() => setSelectedDay('all')} style={({ pressed }) => [styles.dayChip, selectedDay === 'all' ? styles.dayChipActive : null, pressed ? styles.pressed : null]}>
+                  <Text style={styles.dayChipText}>All days</Text>
+                </Pressable>
+                {availableDays.map((day) => (
+                  <Pressable
+                    key={day}
+                    onPress={() => setSelectedDay(day)}
+                    style={({ pressed }) => [styles.dayChip, selectedDay === day ? styles.dayChipActive : null, pressed ? styles.pressed : null]}
+                  >
+                    <Text style={styles.dayChipText}>Day {day}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
+
+            <View style={styles.routeToggleRow}>
+              <Pressable onPress={() => setShowItineraryRoute((v) => !v)} style={({ pressed }) => [styles.routeCheckbox, pressed ? styles.pressed : null]}>
+                <View style={[styles.checkboxBox, showItineraryRoute ? styles.checkboxBoxChecked : null]}>
+                  {showItineraryRoute ? <Text style={styles.checkboxMark}>✓</Text> : null}
+                </View>
+                <Text style={styles.routeToggleLabel}>Route</Text>
+              </Pressable>
+              <Pressable onPress={() => setActivePanel('itineraries')} style={({ pressed }) => [styles.chipButton, pressed ? styles.pressed : null]}>
+                <Text style={styles.chipButtonText}>Show list</Text>
+              </Pressable>
+              {!stopsLoading && visibleStops.length > 0 ? (
+                <Text style={styles.inlineMeta}>{visibleStops.length} stop{visibleStops.length !== 1 ? 's' : ''} shown</Text>
+              ) : null}
+            </View>
+
+            {stopsLoading ? <Text style={styles.inlineMeta}>Resolving itinerary stops…</Text> : null}
+            {stopsError ? <Text style={styles.inlineWarning}>{stopsError}</Text> : null}
+          </View>
+        ) : null}
+
+        {activePanel === 'directions-collapsed' && routeResult ? (
+          <View style={styles.panelCard}>
+            <View style={styles.routeMetaGrid}>
+              <View style={styles.metaPill}>
+                <Text style={styles.metaPillLabel}>ETA</Text>
+                <Text style={styles.metaPillValue}>{routeResult.durationText || '—'}</Text>
+              </View>
+              <View style={styles.metaPill}>
+                <Text style={styles.metaPillLabel}>Distance</Text>
+                <Text style={styles.metaPillValue}>{routeResult.distanceText || '—'}</Text>
+              </View>
+            </View>
+            <View style={styles.panelHeaderActionsRow}>
+              <Pressable onPress={() => setActivePanel('directions')} style={({ pressed }) => [styles.chipButton, pressed ? styles.pressed : null]}>
+                <Text style={styles.chipButtonText}>Edit route</Text>
+              </Pressable>
+              <Pressable onPress={() => { clearManualRoute(); setActivePanel(null); }} style={({ pressed }) => [styles.chipButton, pressed ? styles.pressed : null]}>
+                <Text style={styles.chipButtonText}>Clear</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        {activePanel === 'directions' ? (
+          <ScrollView style={styles.panelScroller} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            <View style={styles.panelCard}>
+              <View style={styles.panelHeader}>
+                <Text style={styles.panelTitle}>Directions</Text>
+                <View style={styles.panelHeaderActions}>
+                  <Pressable onPress={clearManualRoute} style={({ pressed }) => [styles.chipButton, pressed ? styles.pressed : null]}>
+                    <Text style={styles.chipButtonText}>Clear</Text>
+                  </Pressable>
+                  <Pressable onPress={() => setActivePanel(null)} style={({ pressed }) => [styles.iconButton, pressed ? styles.pressed : null]}>
+                    <Text style={styles.iconButtonText}>×</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={styles.transportWrap}>
+                <TransportModeTabs value={travelMode} onChange={setTravelMode} />
+              </View>
+
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldLabel}>Origin</Text>
+                <Pressable onPress={handleUseCurrentLocation} style={({ pressed }) => [styles.linkButton, pressed ? styles.pressed : null]}>
+                  {loadingLocation ? <ActivityIndicator color="#111827" size="small" /> : <Text style={styles.linkButtonText}>Use current location</Text>}
+                </Pressable>
+              </View>
+
+              <PlaceSearchInput
+                label="Origin"
+                placeholder="Choose starting point..."
+                value={originQuery}
+                bias={currentLocation?.location || anchorCenter || null}
+                onChangeText={(value) => {
+                  setRouteDraft({ originQuery: value });
+                  setOriginPlace(null);
+                  setRouteError(null);
+                  setRouteResult(null);
+                }}
+                onSelect={(item) => handleResolveSelection('origin', item)}
+              />
+
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldLabel}>Destination</Text>
+              </View>
+
+              <PlaceSearchInput
+                label="Destination"
+                placeholder="Choose destination..."
+                value={destinationQuery}
+                bias={originPlace?.location || currentLocation?.location || anchorCenter || null}
+                onChangeText={(value) => {
+                  setRouteDraft({ destinationQuery: value });
+                  setDestinationPlace(null);
+                  setRouteError(null);
+                  setRouteResult(null);
+                }}
+                onSelect={(item) => handleResolveSelection('destination', item)}
+              />
+
+              <Pressable
+                onPress={() => {
+                  if (routeResult?.polyline?.length) {
+                    focusMap(routeResult.polyline);
+                  }
+                }}
+                disabled={!routeResult?.polyline?.length}
+                style={({ pressed }) => [styles.searchButton, !routeResult?.polyline?.length ? styles.searchButtonDisabled : null, pressed ? styles.pressed : null]}
+              >
+                <Text style={styles.searchButtonText}>{routeLoading ? 'Building…' : 'Get directions'}</Text>
+              </Pressable>
+
+              {routeResult ? (
+                <View style={styles.routeMetaGrid}>
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillLabel}>ETA</Text>
+                    <Text style={styles.metaPillValue}>{routeResult.durationText || '—'}</Text>
+                  </View>
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillLabel}>Arrival</Text>
+                    <Text style={styles.metaPillValue}>{routeResult.arrivalText || '—'}</Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {routeError ? <Text style={styles.inlineWarning}>{routeError}</Text> : null}
+              {routeResult?.notice ? <Text style={styles.inlineMeta}>{routeResult.notice}</Text> : null}
+            </View>
+          </ScrollView>
+        ) : null}
+      </View>
+
+      {!mapsKeyStatus.available ? (
+        <View style={styles.bannerWrap}>
+          <Text style={styles.bannerWarning}>Missing EXPO_PUBLIC_GOOGLE_MAPS_API_KEY.</Text>
         </View>
-      </ScrollView>
-    </AppScreen>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: theme.spacing.lg,
-    gap: theme.spacing.lg,
-    width: '100%',
-    maxWidth: theme.layout.contentMaxWidth,
-    alignSelf: 'center',
-  },
-  heroCard: {
-    borderRadius: theme.radius.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.xl,
-    gap: theme.spacing.sm,
-    ...theme.shadow.card,
-  },
-  mapCard: {
-    borderRadius: theme.radius.xl,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    ...theme.shadow.card,
+  screen: {
+    flex: 1,
+    backgroundColor: '#DCE3E8',
   },
   map: {
-    width: '100%',
-    height: 320,
+    ...StyleSheet.absoluteFillObject,
   },
-  eyebrow: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.sm,
+  overlay: {
+    position: 'absolute',
+    left: 10,
+    right: 10,
+    gap: 8,
+    pointerEvents: 'box-none',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(243, 246, 248, 0.95)',
+    borderRadius: 16,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    ...theme.shadow.soft,
+  },
+  topSearchInput: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  segmentButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#EEF2F5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentButtonActive: {
+    borderColor: '#6EDBC3',
+    backgroundColor: 'rgba(110, 219, 195, 0.26)',
+  },
+  segmentButtonText: {
+    fontSize: 17,
+  },
+  searchButtonInline: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    backgroundColor: '#10E58A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchButton: {
+    minHeight: 42,
+    borderRadius: 999,
+    backgroundColor: '#10E58A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  searchButtonDisabled: {
+    opacity: 0.55,
+  },
+  searchButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  panelScroller: {
+    maxHeight: SCREEN_HEIGHT * 0.45,
+  },
+  panelCard: {
+    backgroundColor: 'rgba(243, 246, 248, 0.95)',
+    borderRadius: 18,
+    padding: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    ...theme.shadow.soft,
+  },
+  panelHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  panelTitle: {
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  panelHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  panelHeaderActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  chipButton: {
+    minHeight: 30,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  chipButtonText: {
+    color: '#1F2937',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  iconButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconButtonText: {
+    color: '#374151',
+    fontSize: 22,
+    lineHeight: 24,
+    fontWeight: '500',
+  },
+  panelSectionLabel: {
+    color: '#6B7280',
+    fontSize: 11,
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
-  title: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.xxl,
-    fontWeight: '800',
+  panelList: {
+    gap: 8,
+    paddingBottom: 2,
   },
-  subtitle: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.md,
-    lineHeight: 22,
-  },
-  sectionCard: {
-    borderRadius: theme.radius.xl,
+  itineraryRow: {
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: theme.spacing.lg,
-    gap: theme.spacing.md,
-    ...theme.shadow.card,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 2,
   },
-  rowBetween: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: theme.spacing.md,
+  itineraryRowActive: {
+    borderColor: '#6EDBC3',
+    backgroundColor: '#F2FFFA',
   },
-  sectionTitle: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.lg,
+  itineraryRowTitle: {
+    color: '#111827',
+    fontSize: 13,
     fontWeight: '800',
-  },
-  metaText: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  metaSubtle: {
-    color: theme.colors.textSecondary,
-    fontSize: theme.fontSize.sm,
-    marginTop: 6,
-  },
-  warningText: {
-    color: theme.colors.warning,
-    fontSize: theme.fontSize.sm,
     lineHeight: 18,
   },
-  placeGrid: {
-    gap: theme.spacing.md,
-  },
-  primaryButton: {
-    minHeight: 40,
-    borderRadius: theme.radius.lg,
-    backgroundColor: theme.colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
-  },
-  primaryButtonText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
+  itineraryRowSub: {
+    color: '#4B5563',
+    fontSize: 12,
     fontWeight: '700',
   },
-  secondaryButton: {
-    minHeight: 38,
-    borderRadius: theme.radius.lg,
+  emptyCard: {
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    padding: 14,
   },
-  secondaryButtonText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
+  emptyText: {
+    color: '#6B7280',
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  panelHint: {
+    color: '#6B7280',
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '700',
   },
   dayRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: theme.spacing.sm,
+    gap: 8,
+    paddingRight: 6,
   },
   dayChip: {
     minHeight: 34,
-    borderRadius: theme.radius.lg,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
+    paddingHorizontal: 12,
   },
   dayChipActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.surfaceSoft,
+    borderColor: '#6EDBC3',
+    backgroundColor: 'rgba(110, 219, 195, 0.2)',
   },
   dayChipText: {
-    color: theme.colors.text,
-    fontSize: theme.fontSize.sm,
+    color: '#1F2937',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  transportWrap: {
+    overflow: 'hidden',
+    borderRadius: 20,
+  },
+  fieldHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  fieldLabel: {
+    color: '#6B7280',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  linkButton: {
+    minHeight: 28,
+    justifyContent: 'center',
+  },
+  linkButtonText: {
+    color: '#374151',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  routeMetaGrid: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  metaPill: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  metaPillLabel: {
+    color: '#6B7280',
+    fontSize: 11,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  metaPillValue: {
+    color: '#111827',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  inlineMeta: {
+    color: '#4B5563',
+    fontSize: 12,
+    lineHeight: 18,
     fontWeight: '700',
+  },
+  inlineWarning: {
+    color: '#B45309',
+    fontSize: 12,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  bannerWrap: {
+    position: 'absolute',
+    bottom: 20,
+    left: 14,
+    right: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    padding: 10,
+  },
+  bannerWarning: {
+    color: '#F6C453',
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  numberedPin: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOpacity: 0.3,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 4,
+  },
+  numberedPinText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  routeToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 4,
+  },
+  routeCheckbox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  checkboxBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#D7DDE5',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxBoxChecked: {
+    borderColor: '#10E58A',
+    backgroundColor: '#10E58A',
+  },
+  checkboxMark: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  routeToggleLabel: {
+    color: '#1F2937',
+    fontSize: 14,
+    fontWeight: '800',
   },
   pressed: {
     opacity: 0.84,

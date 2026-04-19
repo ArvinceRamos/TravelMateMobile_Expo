@@ -27,6 +27,7 @@ import { useMapStore } from '../../../store/map.store';
 import { clampChatTitle, isMeaninglessTopic } from '../logic/chatTitles';
 import { detectItineraryText } from '../../itineraries/logic/itineraryDetect';
 import { useVoiceInput } from '../hooks/useVoiceInput';
+import VoiceMode from './VoiceMode';
 
 const QUICK_SUGGESTIONS = [
   'Make a 3-day Manila itinerary with food and history, mid-range budget.',
@@ -136,6 +137,9 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   const insets = useSafeAreaInsets();
   const [savingMessageId, setSavingMessageId] = useState<string | null>(null);
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+  const voiceBaseRef = useRef('');
+  const prevVoiceListeningRef = useRef(false);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -152,13 +156,33 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   } = useVoiceInput({
     onFinalText: (text) => {
       const spokenText = String(text || '').trim();
-      if (!spokenText) return;
-
-      const existingDraft = String(draftRef.current || '').trim();
-      setDraft(existingDraft ? `${existingDraft} ${spokenText}` : spokenText, selectedChatId);
+      const base = voiceBaseRef.current || '';
+      if (!spokenText) {
+        voiceBaseRef.current = '';
+        return;
+      }
+      const nextDraft = base ? `${base} ${spokenText}` : spokenText;
+      setDraft(nextDraft, selectedChatId);
+      voiceBaseRef.current = '';
       inputRef.current?.focus();
     },
+    onInterimText: (text) => {
+      const interim = String(text || '').trim();
+      const base = voiceBaseRef.current || '';
+      if (!interim) {
+        setDraft(base, selectedChatId);
+        return;
+      }
+      setDraft(base ? `${base} ${interim}` : interim, selectedChatId);
+    },
   });
+
+  useEffect(() => {
+    if (!prevVoiceListeningRef.current && voiceListening) {
+      voiceBaseRef.current = String(draftRef.current || '').trim();
+    }
+    prevVoiceListeningRef.current = voiceListening;
+  }, [voiceListening]);
 
   const activeChat = selectedChatId ? chatsById[selectedChatId] : null;
   const messages = selectedChatId ? messagesByChatId[selectedChatId] || [] : [];
@@ -286,10 +310,33 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
         content: message.content,
       }));
 
+      let locationContext: Record<string, unknown> = {};
+      try {
+        const Location = await import('expo-location');
+        const { status } = await Location.getForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const pos = await Location.getLastKnownPositionAsync();
+          if (pos) {
+            locationContext = {
+              location: {
+                lat: pos.coords.latitude,
+                lng: pos.coords.longitude,
+                accuracyMeters: pos.coords.accuracy ?? null,
+                capturedAt: pos.timestamp,
+                source: 'device',
+                permissionState: 'granted',
+                trustedExact: false,
+              },
+            };
+          }
+        }
+      } catch {}
+
       const result = await sendChat({
         messages: history,
         trip_state: {
           country: 'Philippines',
+          ...locationContext,
         },
       });
 
@@ -462,21 +509,51 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
               <Text style={styles.voiceButtonText}>{voiceListening ? '■' : '🎙️'}</Text>
             )}
           </Pressable>
-          <Pressable
-            onPress={() => {
-              void handleSend();
-            }}
-            disabled={!canSend}
-            style={({ pressed }) => [
-              styles.sendButton,
-              !canSend ? styles.sendButtonDisabled : null,
-              pressed && canSend ? styles.pressed : null,
-            ]}
-          >
-            {sending ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.sendButtonText}>Send</Text>}
-          </Pressable>
+          {String(draft || '').trim().length === 0 && voiceSupported ? (
+            <Pressable
+              onPress={() => setVoiceModeOpen(true)}
+              disabled={sending || voiceListening || voiceBusy}
+              style={({ pressed }) => [
+                styles.waveModeButton,
+                (sending || voiceListening || voiceBusy) ? styles.sendButtonDisabled : null,
+                pressed && !(sending || voiceListening || voiceBusy) ? styles.pressed : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Start voice mode"
+            >
+              <View style={styles.waveModeIcon}>
+                <View style={[styles.waveModeBar, styles.waveModeBarSm]} />
+                <View style={[styles.waveModeBar, styles.waveModeBarMd]} />
+                <View style={[styles.waveModeBar, styles.waveModeBarLg]} />
+                <View style={[styles.waveModeBar, styles.waveModeBarMd]} />
+                <View style={[styles.waveModeBar, styles.waveModeBarSm]} />
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => {
+                void handleSend();
+              }}
+              disabled={!canSend}
+              style={({ pressed }) => [
+                styles.sendButton,
+                !canSend ? styles.sendButtonDisabled : null,
+                pressed && canSend ? styles.pressed : null,
+              ]}
+            >
+              {sending ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.sendButtonText}>Send</Text>}
+            </Pressable>
+          )}
         </View>
       </View>
+
+      <VoiceMode
+        visible={voiceModeOpen}
+        onClose={() => setVoiceModeOpen(false)}
+        onSendVoice={handleSend}
+        messages={messages}
+        sending={sending}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -795,6 +872,35 @@ voiceStatusCard: {
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
     fontWeight: '700',
+  },
+  waveModeButton: {
+    minWidth: 84,
+    height: 50,
+    borderRadius: theme.radius.xl,
+    backgroundColor: '#0f172a',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: theme.spacing.md,
+  },
+  waveModeIcon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 18,
+  },
+  waveModeBar: {
+    width: 3,
+    backgroundColor: '#ffffff',
+    borderRadius: 2,
+  },
+  waveModeBarSm: {
+    height: 5,
+  },
+  waveModeBarMd: {
+    height: 10,
+  },
+  waveModeBarLg: {
+    height: 16,
   },
   pressed: {
     opacity: 0.82,
