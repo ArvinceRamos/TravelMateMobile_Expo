@@ -163,7 +163,7 @@ export function useVoiceInput({
       ExpoSpeechRecognitionModule.addListener('error', (event: SpeechRecognitionErrorEvent) => {
         if (unmountingRef.current) return;
 
-        if (event?.error === 'aborted' && userStoppedRef.current) {
+        if (event?.error === 'aborted') {
           userStoppedRef.current = false;
           setError(null);
           setInterimText('');

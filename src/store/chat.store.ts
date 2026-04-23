@@ -35,14 +35,14 @@ type ChatState = {
   selectedChatId: string | null;
   chatsLoaded: boolean;
   draftsByChatKey: Record<string, string>;
-  sending: boolean;
+  sendingChatId: string | null;
   lastError: string | null;
   chatsById: Record<string, ChatSession>;
   chatOrder: string[];
   messagesByChatId: Record<string, ChatMessage[]>;
   setHasHydrated: (value: boolean) => void;
   setDraft: (value: string, chatId?: string | null) => void;
-  setSending: (value: boolean) => void;
+  setSending: (chatId: string | null) => void;
   setLastError: (value: string | null) => void;
   showHome: () => void;
   startNewChat: () => void;
@@ -118,7 +118,7 @@ export const useChatStore = create<ChatState>()(
       selectedChatId: null,
       chatsLoaded: false,
       draftsByChatKey: {},
-      sending: false,
+      sendingChatId: null,
       lastError: null,
       chatsById: {},
       chatOrder: [],
@@ -140,7 +140,7 @@ export const useChatStore = create<ChatState>()(
             draftsByChatKey: nextDrafts,
           };
         }),
-      setSending: (value) => set({ sending: value }),
+      setSending: (chatId) => set({ sendingChatId: chatId }),
       setLastError: (value) => set({ lastError: value }),
       showHome: () => set({ currentView: 'home', lastError: null }),
       startNewChat: () =>
@@ -326,7 +326,7 @@ export const useChatStore = create<ChatState>()(
         set((state) => {
           if (state.ownerUid === uid) {
             return {
-              sending: false,
+              sendingChatId: null,
               lastError: null,
             };
           }
@@ -337,7 +337,7 @@ export const useChatStore = create<ChatState>()(
             selectedChatId: null,
             chatsLoaded: false,
             draftsByChatKey: {},
-            sending: false,
+            sendingChatId: null,
             lastError: null,
             chatsById: {},
             chatOrder: [],

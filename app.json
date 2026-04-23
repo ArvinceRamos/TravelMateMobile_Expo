@@ -8,6 +8,7 @@
     "assetBundlePatterns": [
       "**/*"
     ],
+    "icon": "./assets/images/travelmate-logo.png",
 "plugins": [
   "expo-notifications",
   [
@@ -39,6 +40,10 @@
       ],
       "package": "com.anonymous.travelmateai",
       "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/travelmate-logo.png",
+        "backgroundColor": "#FFFFFF"
+      },
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyA3BXaEb4YeOH4DywLmGmZgCiDd7XaASZc"

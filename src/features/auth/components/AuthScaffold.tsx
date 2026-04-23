@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import AppScreen from '../../../components/common/AppScreen';
 import KeyboardResponsiveScrollView from '../../../components/common/KeyboardResponsiveScrollView';
 
@@ -54,11 +54,12 @@ function BrandBlock({ compact }: { compact: boolean }) {
   return (
     <View style={[styles.brandCard, compact ? styles.brandCardCompact : null]}>
       <View style={styles.logoWrap}>
-        <View style={styles.logoOuterRing}>
-          <View style={styles.logoInnerBadge}>
-            <Text style={styles.logoText}>TM</Text>
-          </View>
-        </View>
+        <Image
+          source={require('../../../../assets/images/travelmate-logo.png')}
+          style={[styles.brandLogoImage, compact ? styles.brandLogoImageCompact : null]}
+          resizeMode="contain"
+          accessibilityLabel="TravelMate AI logo"
+        />
       </View>
 
       <View style={styles.brandTextBlock}>
@@ -349,30 +350,16 @@ const styles = StyleSheet.create({
   },
   logoWrap: {
     marginBottom: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  logoOuterRing: {
+  brandLogoImage: {
+    width: 84,
+    height: 84,
+  },
+  brandLogoImageCompact: {
     width: 72,
     height: 72,
-    borderRadius: 36,
-    backgroundColor: authTheme.colors.mintSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(0, 250, 154, 0.22)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoInnerBadge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: authTheme.colors.dark,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    color: authTheme.colors.white,
-    fontSize: 19,
-    fontWeight: '900',
-    letterSpacing: 0.8,
   },
   brandTextBlock: {
     alignItems: 'center',

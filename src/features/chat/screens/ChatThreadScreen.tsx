@@ -27,13 +27,34 @@ import { useMapStore } from '../../../store/map.store';
 import { clampChatTitle, isMeaninglessTopic } from '../logic/chatTitles';
 import { detectItineraryText } from '../../itineraries/logic/itineraryDetect';
 import { useVoiceInput } from '../hooks/useVoiceInput';
+import BrandLogo from '../../../components/common/BrandLogo';
 import VoiceMode from './VoiceMode';
 
-const QUICK_SUGGESTIONS = [
-  'Make a 3-day Manila itinerary with food and history, mid-range budget.',
-  'Baguio day trip from Manila: route options, timing, and food stops.',
-  'Solo traveler safety tips for Cebu City at night.',
-  'Palawan 5 days: El Nido and Coron with a balanced itinerary.',
+const STARTER_CARDS = [
+  {
+    emoji: '🍜',
+    title: '3-day Manila itinerary',
+    subtitle: 'Food + history, mid-range budget',
+    prompt: 'Make a 3-day Manila itinerary with food and history, mid-range budget.',
+  },
+  {
+    emoji: '🏔️',
+    title: 'Baguio day trip',
+    subtitle: 'Route options + timing + food stops',
+    prompt: 'Baguio day trip from Manila: route options, timing, and food stops.',
+  },
+  {
+    emoji: '🏝️',
+    title: 'Weekend Cebu plan',
+    subtitle: 'Beaches + city highlights + commute tips',
+    prompt: 'Weekend Cebu plan: beaches, city highlights, and commute tips.',
+  },
+  {
+    emoji: '🛡️',
+    title: 'Solo safety guide',
+    subtitle: 'Night transport + practical tips',
+    prompt: 'Solo traveler safety tips for Cebu City at night.',
+  },
 ];
 
 function formatTime(value: number) {
@@ -110,11 +131,11 @@ function ThinkingBubble() {
   );
 }
 
-export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
+export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: () => void }) {
   const user = useAuthStore((state) => state.user);
   const selectedChatId = useChatStore((state) => state.selectedChatId);
   const draft = useChatStore((state) => state.getDraft(state.selectedChatId));
-  const sending = useChatStore((state) => state.sending);
+  const sendingChatId = useChatStore((state) => state.sendingChatId);
   const lastError = useChatStore((state) => state.lastError);
   const chatsById = useChatStore((state) => state.chatsById);
   const messagesByChatId = useChatStore((state) => state.messagesByChatId);
@@ -134,6 +155,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   const scrollRef = useRef<ScrollView | null>(null);
   const inputRef = useRef<TextInput | null>(null);
   const draftRef = useRef(draft);
+  const sendInFlightRef = useRef(false);
   const insets = useSafeAreaInsets();
   const [savingMessageId, setSavingMessageId] = useState<string | null>(null);
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
@@ -187,9 +209,10 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
   const activeChat = selectedChatId ? chatsById[selectedChatId] : null;
   const messages = selectedChatId ? messagesByChatId[selectedChatId] || [] : [];
   const title = activeChat?.title || 'New chat';
+  const sending = sendingChatId !== null && sendingChatId === selectedChatId;
   const canSend = !!String(draft || '').trim() && !sending && !voiceListening && !voiceBusy;
   const canUseVoiceButton = !sending && (voiceSupported || voiceStatus === 'unsupported');
-  const showVoiceStatusCard = Boolean(voiceHelperText) && (!sending || voiceListening || voiceBusy || voiceError);
+  const showVoiceStatusCard = voiceListening || voiceBusy || Boolean(voiceError);
 
   const itineraryMessageMeta = useMemo(() => {
     return messages.reduce<Record<string, { canSave: boolean; prompt: string; savedId: string | null }>>((acc, message, index) => {
@@ -273,13 +296,17 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
 
   async function handleSend(nextPrompt?: string) {
     const prompt = String(nextPrompt ?? draft ?? '').trim();
-    if (!prompt || sending || voiceListening || voiceBusy || !user?.uid) return;
+    if (!prompt || sending || sendInFlightRef.current || !user?.uid) return;
 
-    setSending(true);
+    sendInFlightRef.current = true;
     setLastError(null);
     setLastSubmittedPrompt(prompt);
 
     let chatId = selectedChatId;
+
+    if (chatId) {
+      setSending(chatId);
+    }
 
     try {
       if (!chatId) {
@@ -296,6 +323,7 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
           titled: !isMeaninglessTopic(prompt),
         });
         openExistingChat(chatId);
+        setSending(chatId);
       }
 
       appendUserMessage(chatId, prompt);
@@ -350,7 +378,8 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
       const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
       setLastError(message);
     } finally {
-      setSending(false);
+      sendInFlightRef.current = false;
+      setSending(null);
     }
   }
 
@@ -361,8 +390,17 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
       keyboardVerticalOffset={Platform.OS === 'android' ? 84 : 0}
     >
       <View style={styles.header}>
-        <Pressable onPress={onBack} style={({ pressed }) => [styles.backButton, pressed ? styles.pressed : null]}>
-          <Text style={styles.backButtonText}>‹ Chats</Text>
+        <Pressable
+          onPress={() => onOpenSidebar?.()}
+          style={({ pressed }) => [styles.menuButton, pressed ? styles.pressed : null]}
+          accessibilityRole="button"
+          accessibilityLabel="Open chats menu"
+        >
+          <View style={styles.menuIcon}>
+            <View style={styles.menuIconBar} />
+            <View style={styles.menuIconBar} />
+            <View style={styles.menuIconBar} />
+          </View>
         </Pressable>
         <View style={styles.headerTextWrap}>
           <Text style={styles.headerTitle} numberOfLines={1}>
@@ -382,22 +420,24 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
       >
         {messages.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>Start a travel chat</Text>
-            <Text style={styles.emptySubtitle}>
-              Ask for itineraries, transport guidance, food areas, timing, and practical travel tips.
-            </Text>
+            <BrandLogo size="xl" style={styles.heroBrand} />
+            <Text style={styles.heroTitle}>Where are you traveling?</Text>
+            <Text style={styles.heroSubtitle}>Your AI-driven travel planning assistant</Text>
+            <Text style={styles.emptySectionLabel}>Starter prompts</Text>
             <View style={styles.suggestionList}>
-              {QUICK_SUGGESTIONS.map((item) => (
+              {STARTER_CARDS.map((item) => (
                 <Pressable
-                  key={item}
+                  key={item.title}
                   onPress={() => {
-                    setDraft(item, selectedChatId);
-                    void handleSend(item);
+                    setDraft(item.prompt, selectedChatId);
+                    void handleSend(item.prompt);
                   }}
                   disabled={sending}
-                  style={({ pressed }) => [styles.suggestionCard, pressed ? styles.pressed : null]}
+                  style={({ pressed }) => [styles.starterCard, pressed ? styles.pressed : null]}
                 >
-                  <Text style={styles.suggestionText}>{item}</Text>
+                  <Text style={styles.starterEmoji}>{item.emoji}</Text>
+                  <Text style={styles.starterTitle}>{item.title}</Text>
+                  <Text style={styles.starterSubtitle}>{item.subtitle}</Text>
                 </Pressable>
               ))}
             </View>
@@ -473,22 +513,23 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
         style={[
           styles.composerWrap,
           {
-            paddingBottom: Math.max(insets.bottom, theme.spacing.sm),
+            paddingBottom: theme.spacing.sm,
           },
         ]}
       >
-        <TextInput
-          ref={inputRef}
-          multiline
-          value={draft}
-          onChangeText={(value) => setDraft(value, selectedChatId)}
-          placeholder={voiceListening ? 'Listening… speak your travel question.' : 'Ask a travel question…'}
-          placeholderTextColor={theme.colors.textSecondary}
-          style={styles.input}
-          textAlignVertical="top"
-          editable={!sending}
-        />
-        <View style={styles.composerActions}>
+        <View style={styles.inputPill}>
+          <TextInput
+            ref={inputRef}
+            multiline
+            value={draft}
+            onChangeText={(value) => setDraft(value, selectedChatId)}
+            placeholder={voiceListening ? 'Listening… speak your travel question.' : 'Ask a travel question…'}
+            placeholderTextColor={theme.colors.textSecondary}
+            style={styles.input}
+            textAlignVertical="center"
+            editable={!sending}
+          />
+          <View style={styles.composerActions}>
           <Pressable
             onPress={() => {
               void toggleVoiceInput();
@@ -544,16 +585,19 @@ export default function ChatThreadScreen({ onBack }: { onBack: () => void }) {
               {sending ? <ActivityIndicator color={theme.colors.text} /> : <Text style={styles.sendButtonText}>Send</Text>}
             </Pressable>
           )}
+          </View>
         </View>
       </View>
 
-      <VoiceMode
-        visible={voiceModeOpen}
-        onClose={() => setVoiceModeOpen(false)}
-        onSendVoice={handleSend}
-        messages={messages}
-        sending={sending}
-      />
+      {voiceModeOpen ? (
+        <VoiceMode
+          visible={voiceModeOpen}
+          onClose={() => setVoiceModeOpen(false)}
+          onSendVoice={handleSend}
+          messages={messages}
+          sending={sending}
+        />
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -573,15 +617,23 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.border,
   },
-  backButton: {
-    paddingVertical: theme.spacing.sm,
-    paddingRight: theme.spacing.md,
+  menuButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: theme.spacing.sm,
+    borderRadius: theme.radius.md,
   },
-  backButtonText: {
-    color: theme.colors.primary,
-    fontSize: theme.fontSize.md,
-    fontWeight: '700',
+  menuIcon: {
+    width: 22,
+    height: 16,
+    justifyContent: 'space-between',
+  },
+  menuIconBar: {
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: theme.colors.text,
   },
   headerTextWrap: {
     flex: 1,
@@ -617,32 +669,56 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surface,
   },
-  emptyTitle: {
+  heroBrand: {
+    alignSelf: 'center',
+    textAlign: 'center',
+    marginBottom: theme.spacing.sm,
+  },
+  heroTitle: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.xl,
-    fontWeight: '700',
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    textAlign: 'center',
     marginBottom: theme.spacing.xs,
   },
-  emptySubtitle: {
+  heroSubtitle: {
     color: theme.colors.textSecondary,
     fontSize: theme.fontSize.md,
     lineHeight: 22,
+    textAlign: 'center',
     marginBottom: theme.spacing.md,
+  },
+  emptySectionLabel: {
+    color: theme.colors.text,
+    fontSize: theme.fontSize.md,
+    fontWeight: '700',
+    marginBottom: theme.spacing.sm,
   },
   suggestionList: {
     gap: theme.spacing.sm,
   },
-  suggestionCard: {
-    borderRadius: theme.radius.md,
+  starterCard: {
+    borderRadius: theme.radius.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
     padding: theme.spacing.md,
   },
-  suggestionText: {
+  starterEmoji: {
+    fontSize: 24,
+    marginBottom: theme.spacing.xs,
+  },
+  starterTitle: {
     color: theme.colors.text,
     fontSize: theme.fontSize.md,
-    lineHeight: 21,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  starterSubtitle: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 20,
   },
   messageRow: {
     flexDirection: 'row',
@@ -804,45 +880,50 @@ voiceStatusCard: {
     lineHeight: 18,
   },
   composerWrap: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
     flexShrink: 0,
-    gap: theme.spacing.sm,
     paddingHorizontal: theme.spacing.lg,
     paddingTop: theme.spacing.sm,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
     backgroundColor: theme.colors.background,
   },
-  input: {
-    flex: 1,
-    minHeight: 48,
-    maxHeight: 132,
+  inputPill: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
     borderRadius: theme.radius.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.surfaceSoft,
+    paddingLeft: theme.spacing.md,
+    paddingRight: 6,
+    paddingVertical: 6,
+  },
+  input: {
+    flex: 1,
+    minHeight: 36,
+    maxHeight: 132,
     color: theme.colors.text,
-    paddingHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.sm,
-    paddingBottom: theme.spacing.sm,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
     fontSize: theme.fontSize.md,
     lineHeight: 22,
+    backgroundColor: 'transparent',
+    includeFontPadding: false,
   },
   composerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: 6,
   },
   voiceButton: {
-    width: 50,
-    height: 50,
-    borderRadius: theme.radius.xl,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surfaceSoft,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   voiceButtonActive: {
     backgroundColor: theme.colors.danger,
@@ -852,35 +933,33 @@ voiceStatusCard: {
     opacity: 0.55,
   },
   voiceButtonText: {
-    color: theme.colors.text,
-    fontSize: 20,
-    fontWeight: '700',
+    color: theme.colors.textSecondary,
+    fontSize: 18,
+    fontWeight: '600',
   },
   sendButton: {
-    minWidth: 84,
-    height: 50,
-    borderRadius: theme.radius.xl,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: theme.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
   },
   sendButtonDisabled: {
     opacity: 0.45,
   },
   sendButtonText: {
     color: theme.colors.text,
-    fontSize: theme.fontSize.md,
+    fontSize: theme.fontSize.sm,
     fontWeight: '700',
   },
   waveModeButton: {
-    minWidth: 84,
-    height: 50,
-    borderRadius: theme.radius.xl,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#0f172a',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.md,
   },
   waveModeIcon: {
     flexDirection: 'row',

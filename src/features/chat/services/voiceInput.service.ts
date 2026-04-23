@@ -110,7 +110,8 @@ export function startVoiceRecognition(opts: { continuous?: boolean } = {}) {
 
   if (Platform.OS === 'android') {
     options.androidIntentOptions = {
-      EXTRA_LANGUAGE_MODEL: 'web_search',
+      EXTRA_LANGUAGE_MODEL: 'free_form',
+      EXTRA_PARTIAL_RESULTS: true,
     };
   }
 

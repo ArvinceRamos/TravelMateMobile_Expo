@@ -17,7 +17,7 @@ try {
   SpeechModule = require('expo-speech');
 } catch {}
 
-const SILENCE_MS = 2500;
+const SILENCE_MS = 1200;
 
 type MobileChatMessage = {
   id: string;
@@ -60,6 +60,7 @@ function speakText(text: string, onEnd: () => void) {
   } catch {}
   try {
     SpeechModule.speak(text, {
+      language: 'en-US',
       rate: 1.0,
       pitch: 1.0,
       onDone: onEnd,
@@ -90,10 +91,12 @@ export default function VoiceMode({
 
   const [status, setStatus] = useState<Status>('idle');
   const [lastUser, setLastUser] = useState('');
+  const [interimUser, setInterimUser] = useState('');
   const [lastAssistant, setLastAssistant] = useState('');
   const [errorText, setErrorText] = useState('');
 
   const bufferRef = useRef('');
+  const interimRef = useRef('');
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finalizingRef = useRef(false);
   const baselineIndexRef = useRef(-1);
@@ -113,6 +116,9 @@ export default function VoiceMode({
       const clean = String(text || '').trim();
       if (!clean) return;
       bufferRef.current = bufferRef.current ? `${bufferRef.current} ${clean}` : clean;
+      interimRef.current = '';
+      setInterimUser('');
+      setLastUser(bufferRef.current);
       clearSilenceTimer();
       silenceTimerRef.current = setTimeout(() => {
         void finalizeTurnRef.current?.();
@@ -121,10 +127,21 @@ export default function VoiceMode({
     [clearSilenceTimer],
   );
 
-  const handleInterimText = useCallback(() => {
-    if (finalizingRef.current) return;
-    clearSilenceTimer();
-  }, [clearSilenceTimer]);
+  const handleInterimText = useCallback(
+    (text: string) => {
+      if (finalizingRef.current) return;
+      const interim = String(text || '').trim();
+      interimRef.current = interim;
+      setInterimUser(interim);
+      clearSilenceTimer();
+      if (interim) {
+        silenceTimerRef.current = setTimeout(() => {
+          void finalizeTurnRef.current?.();
+        }, SILENCE_MS);
+      }
+    },
+    [clearSilenceTimer],
+  );
 
   const {
     supported: voiceSupported,
@@ -138,8 +155,11 @@ export default function VoiceMode({
 
   const finalizeTurn = useCallback(async () => {
     clearSilenceTimer();
-    const text = bufferRef.current.trim();
+    const buffered = bufferRef.current.trim();
+    const text = buffered || interimRef.current.trim();
     bufferRef.current = '';
+    interimRef.current = '';
+    setInterimUser('');
     if (!text) {
       setStatus('idle');
       return;
@@ -174,10 +194,12 @@ export default function VoiceMode({
     }
     baselineIndexRef.current = messages.length - 1;
     bufferRef.current = '';
+    interimRef.current = '';
     finalizingRef.current = false;
     setStatus('idle');
     setErrorText('');
     setLastUser('');
+    setInterimUser('');
     setLastAssistant('');
     mountedRef.current = true;
     return () => {
@@ -189,7 +211,9 @@ export default function VoiceMode({
     if (visible) return;
     clearSilenceTimer();
     bufferRef.current = '';
+    interimRef.current = '';
     finalizingRef.current = false;
+    setInterimUser('');
     try {
       stopVoice();
     } catch {}
@@ -218,7 +242,6 @@ export default function VoiceMode({
   useEffect(() => {
     if (!visible) return;
     if (status !== 'thinking') return;
-    if (sending) return;
     if (messages.length - 1 <= baselineIndexRef.current) return;
 
     let found: MobileChatMessage | null = null;
@@ -246,7 +269,18 @@ export default function VoiceMode({
       if (!mountedRef.current) return;
       setStatus('idle');
     });
-  }, [messages, status, sending, visible]);
+  }, [messages, status, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (status !== 'thinking') return;
+    const watchdog = setTimeout(() => {
+      if (!mountedRef.current || status !== 'thinking') return;
+      setErrorText('No response yet. Tap the orb to try again.');
+      setStatus('idle');
+    }, 25000);
+    return () => clearTimeout(watchdog);
+  }, [status, visible]);
 
   const handleEnd = useCallback(() => {
     clearSilenceTimer();
@@ -314,12 +348,17 @@ export default function VoiceMode({
               <Text style={styles.userText}>"{lastUser}"</Text>
             </View>
           ) : null}
+          {interimUser ? (
+            <View style={[styles.bubble, styles.userBubble, styles.interimBubble]}>
+              <Text style={[styles.userText, styles.interimText]}>{interimUser}</Text>
+            </View>
+          ) : null}
           {lastAssistant ? (
             <View style={[styles.bubble, styles.assistantBubble]}>
               <Text style={styles.assistantText}>{lastAssistant}</Text>
             </View>
           ) : null}
-          {!lastUser && !lastAssistant ? (
+          {!lastUser && !lastAssistant && !interimUser ? (
             <Text style={styles.hint}>Say something to start…</Text>
           ) : null}
           {errorText ? <Text style={styles.error}>{errorText}</Text> : null}
@@ -406,6 +445,15 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     fontSize: 15,
     lineHeight: 22,
+  },
+  interimBubble: {
+    backgroundColor: 'rgba(14,165,233,0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(14,165,233,0.55)',
+  },
+  interimText: {
+    color: 'rgba(241,245,249,0.85)',
+    fontStyle: 'normal',
   },
   assistantBubble: {
     alignSelf: 'flex-start',

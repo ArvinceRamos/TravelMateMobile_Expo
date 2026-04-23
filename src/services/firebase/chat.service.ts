@@ -149,6 +149,18 @@ export async function setChatTitleOnce(chatId: string, title: string) {
   );
 }
 
+export async function renameChat(chatId: string, title: string) {
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) return;
+
+  await updateDoc(doc(db, 'chats', chatId), {
+    title: cleanTitle,
+    titled: true,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+
 export async function deleteChat(chatId: string): Promise<void> {
   const { getDocs, deleteDoc: deleteFirestoreDoc } = await import('firebase/firestore');
 
