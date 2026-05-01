@@ -195,7 +195,10 @@ function resolveCandidateISOSequence(candidates: DateCandidate[]): Array<{ iso: 
       runningYear = baseYear + 1;
     }
 
-    if (previousMonthIndex !== null && monthIndex < previousMonthIndex) {
+    // Only bump the year on a genuine year-end → year-start jump (Nov/Dec → Jan/Feb).
+    // Plain regressions like May → Apr are almost always AI typos or out-of-order
+    // dates in the source text, NOT a year crossover, and should stay in the same year.
+    if (previousMonthIndex !== null && previousMonthIndex >= 10 && monthIndex <= 1) {
       runningYear += 1;
     }
 

@@ -21,6 +21,7 @@ export type FirestoreItineraryRecord = {
   text: string;
   tripStart: string | null;
   tripEnd: string | null;
+  done: boolean;
   anchor: MapAnchor;
   mapStops: MapStop[] | null;
   createdAt: number;
@@ -78,6 +79,7 @@ function normalizeItineraryDoc(id: string, data: DocumentData): FirestoreItinera
     text: parsed.cleanText || rawText,
     tripStart: data?.tripStart ? String(data.tripStart) : null,
     tripEnd: data?.tripEnd ? String(data.tripEnd) : null,
+    done: !!data?.done,
     anchor: storedAnchor || parsed.anchor || null,
     mapStops: storedMapStops || parsed.mapStops || null,
     createdAt: toMillis(data?.createdAt) || Number(data?.createdAtMs || 0) || Date.now(),
@@ -104,6 +106,7 @@ export async function saveItineraryToFirestore(input: SaveItineraryInput): Promi
     text: String(input.text || '').trim(),
     tripStart: input.tripStart ?? null,
     tripEnd: input.tripEnd ?? null,
+    done: false,
     anchor: input.anchor ?? null,
     mapStops: input.mapStops ?? null,
     createdAt: serverTimestamp(),
@@ -123,6 +126,7 @@ export async function saveItineraryToFirestore(input: SaveItineraryInput): Promi
     text: payload.text,
     tripStart: payload.tripStart,
     tripEnd: payload.tripEnd,
+    done: payload.done,
     anchor: payload.anchor,
     mapStops: payload.mapStops,
     createdAt: nowMs,
@@ -157,6 +161,7 @@ export type UpdateItineraryInput = {
   text?: string;
   tripStart?: string | null;
   tripEnd?: string | null;
+  done?: boolean;
 };
 
 export async function updateItineraryInFirestore(
@@ -180,6 +185,9 @@ export async function updateItineraryInFirestore(
   }
   if (updates.tripEnd !== undefined) {
     payload.tripEnd = updates.tripEnd;
+  }
+  if (updates.done !== undefined) {
+    payload.done = !!updates.done;
   }
 
   await updateDoc(doc(db, 'itineraries', itineraryId), payload);

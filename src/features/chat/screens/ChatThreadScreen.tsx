@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,8 +17,10 @@ import { useAuthStore } from '../../auth/store/auth.store';
 import { theme } from '../../../config/theme';
 import { sendChat } from '../../../services/api/apiClient';
 import {
+  MESSAGE_PAGE_SIZE,
   addMessage,
   createChat,
+  fetchOlderMessages,
   setChatTitleOnce,
   subscribeMessages,
 } from '../../../services/firebase/chat.service';
@@ -29,8 +32,15 @@ import { detectItineraryText } from '../../itineraries/logic/itineraryDetect';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import BrandLogo from '../../../components/common/BrandLogo';
 import VoiceMode from './VoiceMode';
+import {
+  enqueueChatRetry,
+  listQueuedChatRetries,
+  markQueuedChatRetryAttempt,
+  removeQueuedChatRetry,
+} from '../services/offlineRetryQueue';
 
 const STARTER_CARDS = [
+
   {
     emoji: '🍜',
     title: '3-day Manila itinerary',
@@ -63,6 +73,13 @@ function formatTime(value: number) {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(value));
+}
+
+function shouldQueueChatRetry(message: string) {
+  const normalized = String(message || '').toLowerCase();
+  return !normalized.includes('session expired') &&
+    !normalized.includes('access was denied') &&
+    !normalized.includes('do not have access');
 }
 
 function MessageBubble({
@@ -160,6 +177,10 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
   const [savingMessageId, setSavingMessageId] = useState<string | null>(null);
   const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(true);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const suppressNextAutoScrollRef = useRef(false);
   const voiceBaseRef = useRef('');
   const prevVoiceListeningRef = useRef(false);
 
@@ -214,6 +235,16 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
   const canUseVoiceButton = !sending && (voiceSupported || voiceStatus === 'unsupported');
   const showVoiceStatusCard = voiceListening || voiceBusy || Boolean(voiceError);
 
+  async function refreshOfflineQueueCount() {
+    if (!user?.uid) {
+      setOfflineQueueCount(0);
+      return;
+    }
+
+    const queued = await listQueuedChatRetries(user.uid);
+    setOfflineQueueCount(queued.length);
+  }
+
   const itineraryMessageMeta = useMemo(() => {
     return messages.reduce<Record<string, { canSave: boolean; prompt: string; savedId: string | null }>>((acc, message, index) => {
       if (message.role !== 'assistant') return acc;
@@ -248,20 +279,61 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
   }, [findSavedItineraryId, messages, selectedChatId]);
 
   useEffect(() => {
-    if (!selectedChatId) return;
+    if (!selectedChatId) return undefined;
 
-    return subscribeMessages(
-      selectedChatId,
+    let active = true;
+    const chatId = selectedChatId;
+    const unsubscribe = subscribeMessages(
+      chatId,
       (rows) => {
-        setMessagesForChat(selectedChatId, rows);
+        if (!active || useChatStore.getState().selectedChatId !== chatId) return;
+
+        const firstLiveMessage = rows[0];
+        const liveIds = new Set(rows.map((message) => message.id));
+        const existingMessages = useChatStore.getState().messagesByChatId[chatId] || [];
+        const olderMessages = firstLiveMessage
+          ? existingMessages.filter(
+              (message) => message.createdAt < firstLiveMessage.createdAt && !liveIds.has(message.id),
+            )
+          : [];
+
+        setMessagesForChat(chatId, [...olderMessages, ...rows]);
+        setHasOlderMessages(rows.length === MESSAGE_PAGE_SIZE);
       },
       () => {
+        if (!active || useChatStore.getState().selectedChatId !== chatId) return;
         setLastError('You do not have access to this chat.');
       },
     );
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [selectedChatId, setLastError, setMessagesForChat]);
 
   useEffect(() => {
+    setHasOlderMessages(true);
+  }, [selectedChatId]);
+
+  useEffect(() => {
+    void refreshOfflineQueueCount();
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void flushOfflineRetryQueue();
+      }
+    });
+
+    return () => subscription.remove();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (suppressNextAutoScrollRef.current) {
+      suppressNextAutoScrollRef.current = false;
+      return undefined;
+    }
+
     const timeout = setTimeout(() => {
       scrollRef.current?.scrollToEnd({ animated: true });
     }, 40);
@@ -269,7 +341,38 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
     return () => clearTimeout(timeout);
   }, [messages.length, sending]);
 
+  async function handleLoadOlderMessages() {
+    if (!selectedChatId || loadingOlderMessages || !hasOlderMessages || messages.length === 0) return;
+
+    const oldestMessage = messages[0];
+    setLoadingOlderMessages(true);
+
+    try {
+      const olderMessages = await fetchOlderMessages(selectedChatId, oldestMessage.createdAt);
+      if (olderMessages.length === 0) {
+        setHasOlderMessages(false);
+        return;
+      }
+
+      const currentMessages = useChatStore.getState().messagesByChatId[selectedChatId] || [];
+      const currentIds = new Set(currentMessages.map((message) => message.id));
+      const mergedMessages = [
+        ...olderMessages.filter((message) => !currentIds.has(message.id)),
+        ...currentMessages,
+      ];
+
+      suppressNextAutoScrollRef.current = true;
+      setMessagesForChat(selectedChatId, mergedMessages);
+      setHasOlderMessages(olderMessages.length === MESSAGE_PAGE_SIZE);
+    } catch {
+      setLastError('Could not load older messages. Please try again.');
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }
+
   async function handleSaveItinerary(messageId: string, prompt: string, text: string) {
+
     if (!user?.uid || !selectedChatId || savingMessageId) return;
 
     setSavingMessageId(messageId);
@@ -294,7 +397,38 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
     Alert.alert('Itinerary saved', 'You can now open it from the Saved Itineraries tab.');
   }
 
-  async function handleSend(nextPrompt?: string) {
+  async function flushOfflineRetryQueue() {
+    if (!user?.uid || sending || sendInFlightRef.current) return;
+
+    const queued = await listQueuedChatRetries(user.uid);
+    setOfflineQueueCount(queued.length);
+    if (queued.length === 0) return;
+
+    for (const item of queued) {
+      try {
+        await handleSend(item.prompt, {
+          chatId: item.chatId,
+          skipOfflineQueue: true,
+        });
+        await removeQueuedChatRetry(item.id);
+        await refreshOfflineQueueCount();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Still offline. We will keep this message queued.';
+        await markQueuedChatRetryAttempt(item.id, message);
+        await refreshOfflineQueueCount();
+        setLastError('Still offline. Your queued message is saved and ready to retry.');
+        return;
+      }
+    }
+
+    setLastError(null);
+    await refreshOfflineQueueCount();
+  }
+
+  async function handleSend(
+    nextPrompt?: string,
+    options: { chatId?: string | null; skipOfflineQueue?: boolean } = {},
+  ) {
     const prompt = String(nextPrompt ?? draft ?? '').trim();
     if (!prompt || sending || sendInFlightRef.current || !user?.uid) return;
 
@@ -302,7 +436,7 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
     setLastError(null);
     setLastSubmittedPrompt(prompt);
 
-    let chatId = selectedChatId;
+    let chatId = options.chatId ?? selectedChatId;
 
     if (chatId) {
       setSending(chatId);
@@ -376,7 +510,24 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-      setLastError(message);
+
+      if (options.skipOfflineQueue) {
+        setLastError(message);
+        throw error;
+      }
+
+      if (user?.uid && shouldQueueChatRetry(message)) {
+        await enqueueChatRetry({
+          uid: user.uid,
+          chatId: chatId || null,
+          prompt,
+          reason: message,
+        });
+        await refreshOfflineQueueCount();
+        setLastError(`${message} Saved this message to retry from the queue.`);
+      } else {
+        setLastError(message);
+      }
     } finally {
       sendInFlightRef.current = false;
       setSending(null);
@@ -418,6 +569,26 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
         style={styles.messagesScroll}
         keyboardShouldPersistTaps="handled"
       >
+        {messages.length > 0 && hasOlderMessages ? (
+          <Pressable
+            onPress={() => {
+              void handleLoadOlderMessages();
+            }}
+            disabled={loadingOlderMessages}
+            style={({ pressed }) => [
+              styles.loadOlderButton,
+              pressed && !loadingOlderMessages ? styles.pressed : null,
+              loadingOlderMessages ? styles.loadOlderButtonDisabled : null,
+            ]}
+          >
+            {loadingOlderMessages ? (
+              <ActivityIndicator color={theme.colors.textSecondary} size="small" />
+            ) : (
+              <Text style={styles.loadOlderText}>Load older messages</Text>
+            )}
+          </Pressable>
+        ) : null}
+
         {messages.length === 0 ? (
           <View style={styles.emptyState}>
             <BrandLogo size="xl" style={styles.heroBrand} />
@@ -473,9 +644,14 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{lastError}</Text>
           <View style={styles.errorActions}>
-            {lastSubmittedPrompt ? (
+            {lastSubmittedPrompt || offlineQueueCount > 0 ? (
               <Pressable
                 onPress={() => {
+                  if (offlineQueueCount > 0) {
+                    void flushOfflineRetryQueue();
+                    return;
+                  }
+
                   void handleSend(lastSubmittedPrompt);
                 }}
                 disabled={sending}
@@ -485,7 +661,13 @@ export default function ChatThreadScreen({ onOpenSidebar }: { onOpenSidebar?: ()
                   sending ? styles.errorButtonDisabled : null,
                 ]}
               >
-                <Text style={styles.errorButtonText}>{sending ? 'Retrying…' : 'Try again'}</Text>
+                <Text style={styles.errorButtonText}>
+                  {sending
+                    ? 'Retrying…'
+                    : offlineQueueCount > 0
+                      ? `Retry queued (${offlineQueueCount})`
+                      : 'Try again'}
+                </Text>
               </Pressable>
             ) : null}
             <Pressable
@@ -659,6 +841,25 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: theme.layout.contentMaxWidth,
     alignSelf: 'center',
+  },
+  loadOlderButton: {
+    alignSelf: 'center',
+    minHeight: 36,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: theme.spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadOlderButtonDisabled: {
+    opacity: 0.7,
+  },
+  loadOlderText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.fontSize.sm,
+    fontWeight: '700',
   },
   emptyState: {
     marginBottom: theme.spacing.md,

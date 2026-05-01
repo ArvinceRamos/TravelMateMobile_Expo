@@ -9,6 +9,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -61,6 +62,14 @@ export default function ChatHomeScreen() {
   const [renameTarget, setRenameTarget] = useState<ChatSession | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [renameSubmitting, setRenameSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = React.useCallback(() => {
+    setRefreshing(true);
+    setRetryKey((value) => value + 1);
+    // Bumps retryKey so the chat-list listener in useEffect re-attaches.
+    setTimeout(() => setRefreshing(false), 800);
+  }, []);
   const slideAnim = useRef(new Animated.Value(-SIDEBAR_WIDTH)).current;
   const sidebarOpenRef = useRef(false);
   const insets = useSafeAreaInsets();
@@ -286,6 +295,9 @@ export default function ChatHomeScreen() {
             style={styles.sidebarScroll}
             contentContainerStyle={styles.sidebarScrollContent}
             showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+            }
           >
             {!chatsLoaded && user?.uid ? (
               <View style={styles.sidebarEmptyState}>

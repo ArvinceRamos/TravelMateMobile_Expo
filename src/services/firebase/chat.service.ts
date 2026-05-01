@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -22,6 +23,8 @@ import {
   type MessageRecordLike,
 } from '../../features/chat/logic/messageNormalization';
 import type { ChatMessage, ChatSession } from '../../store/chat.store';
+
+export const MESSAGE_PAGE_SIZE = 100;
 
 function toMs(value: unknown, fallback: number) {
   if (value instanceof Timestamp) return value.toMillis();
@@ -96,14 +99,14 @@ export function subscribeMessages(
 ) {
   const messagesQuery = query(
     collection(db, 'chats', chatId, 'messages'),
-    orderBy('createdAt', 'asc'),
-    limit(300),
+    orderBy('createdAt', 'desc'),
+    limit(MESSAGE_PAGE_SIZE),
   );
 
   return onSnapshot(
     messagesQuery,
     (snapshot) => {
-      cb(snapshot.docs.map(mapMessage));
+      cb(snapshot.docs.map(mapMessage).reverse());
     },
     (error) => {
       cb([]);
@@ -112,6 +115,20 @@ export function subscribeMessages(
       }
     },
   );
+}
+
+export async function fetchOlderMessages(chatId: string, beforeCreatedAt: number): Promise<ChatMessage[]> {
+  if (!chatId || !Number.isFinite(beforeCreatedAt)) return [];
+
+  const messagesQuery = query(
+    collection(db, 'chats', chatId, 'messages'),
+    where('createdAt', '<', Timestamp.fromMillis(beforeCreatedAt)),
+    orderBy('createdAt', 'desc'),
+    limit(MESSAGE_PAGE_SIZE),
+  );
+
+  const snapshot = await getDocs(messagesQuery);
+  return snapshot.docs.map(mapMessage).reverse();
 }
 
 export async function addMessage(chatId: string, role: 'user' | 'assistant', content: string) {
@@ -160,16 +177,21 @@ export async function renameChat(chatId: string, title: string) {
   });
 }
 
-
 export async function deleteChat(chatId: string): Promise<void> {
-  const { getDocs, deleteDoc: deleteFirestoreDoc } = await import('firebase/firestore');
+  const { deleteDoc: deleteFirestoreDoc } = await import('firebase/firestore');
 
-  const messagesQuery = query(
-    collection(db, 'chats', chatId, 'messages'),
-    limit(300),
-  );
+  while (true) {
+    const messagesQuery = query(
+      collection(db, 'chats', chatId, 'messages'),
+      limit(300),
+    );
 
-  const snapshot = await getDocs(messagesQuery);
-  await Promise.all(snapshot.docs.map((entry) => deleteFirestoreDoc(entry.ref)));
+    const snapshot = await getDocs(messagesQuery);
+    if (snapshot.empty) break;
+
+    await Promise.all(snapshot.docs.map((entry) => deleteFirestoreDoc(entry.ref)));
+    if (snapshot.size < 300) break;
+  }
+
   await deleteFirestoreDoc(doc(db, 'chats', chatId));
 }

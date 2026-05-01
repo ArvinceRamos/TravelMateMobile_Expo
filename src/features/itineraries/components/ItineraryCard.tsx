@@ -37,11 +37,17 @@ export default function ItineraryCard({
       ]}
     >
       <View style={styles.headerRow}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, item.done ? styles.titleDone : null]} numberOfLines={2}>
           {item.title || 'Saved itinerary'}
         </Text>
 
         <View style={styles.badges}>
+          {item.done ? (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>Done</Text>
+            </View>
+          ) : null}
+
           {ended ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>Ended</Text>
@@ -94,6 +100,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '900',
     lineHeight: 21,
+  },
+  titleDone: {
+    textDecorationLine: 'line-through',
+    opacity: 0.7,
   },
   badges: {
     flexDirection: 'row',

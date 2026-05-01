@@ -4,6 +4,7 @@ import {
   Alert,
   Image,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Switch,
   Text,
@@ -125,6 +126,7 @@ export default function SettingsScreen() {
   const setVoiceResponseMode = useSettingsStore((state) => state.setVoiceResponseMode);
   const setUseLargeText = useSettingsStore((state) => state.setUseLargeText);
   const setProfileLoading = useSettingsStore((state) => state.setProfileLoading);
+  const setProfileLoaded = useSettingsStore((state) => state.setProfileLoaded);
   const setProfileSaving = useSettingsStore((state) => state.setProfileSaving);
   const setPhotoUploading = useSettingsStore((state) => state.setPhotoUploading);
   const setProfileError = useSettingsStore((state) => state.setProfileError);
@@ -136,6 +138,17 @@ export default function SettingsScreen() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = React.useCallback(() => {
+    if (!authUser?.uid) return;
+    setRefreshing(true);
+    // Reset profileLoaded → forces the load useEffect to re-run and re-fetch
+    // the profile from Firestore, picking up any web-side edits made while
+    // the screen was already mounted.
+    setProfileLoaded(false);
+    setTimeout(() => setRefreshing(false), 800);
+  }, [authUser?.uid, setProfileLoaded]);
 
   const canChangePassword = useMemo(() => userHasPasswordProvider(authUser), [authUser]);
   const profileStats = useMemo(() => buildProfileStatsText(profileDraft), [profileDraft]);
@@ -299,7 +312,13 @@ export default function SettingsScreen() {
 
   return (
     <AppScreen>
-      <KeyboardResponsiveScrollView contentContainerStyle={styles.content} bottomSpacing={28}>
+      <KeyboardResponsiveScrollView
+        contentContainerStyle={styles.content}
+        bottomSpacing={28}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      >
         <View style={styles.pageHeader}>
           <Text style={styles.pageTitle}>Settings</Text>
         </View>

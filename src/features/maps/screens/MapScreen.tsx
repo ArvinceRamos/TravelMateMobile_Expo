@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Dimensions,
   Pressable,
   ScrollView,
@@ -16,7 +17,7 @@ import { theme } from '../../../config/theme';
 import { useItineraryStore } from '../../../store/itinerary.store';
 import { useMapStore } from '../../../store/map.store';
 import type { LatLng, PlaceSuggestion, ResolvedPlace, RouteResult } from '../../../services/api/maps';
-import { buildRoute, getMapsApiKeyStatus, resolvePlace } from '../../../services/api/maps';
+import { buildRoute, getMapsApiKeyStatus, resolvePlace, searchPlaces } from '../../../services/api/maps';
 import { approxDistanceKm, deriveAnchorLabel } from '../logic/routeParsing';
 import { parseItineraryStops } from '../logic/itineraryStops';
 import PlaceSearchInput from '../components/PlaceSearchInput';
@@ -382,6 +383,57 @@ export default function MapScreen() {
   const [showTileLoadWarning, setShowTileLoadWarning] = useState(false);
   const [activePanel, setActivePanel] = useState<PanelMode>('itineraries');
   const [itinerarySearch, setItinerarySearch] = useState('');
+  const [placeSuggestions, setPlaceSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [searchingPlaces, setSearchingPlaces] = useState(false);
+  const [searchedPlace, setSearchedPlace] = useState<PlaceSuggestion | null>(null);
+  const placeSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const placeSearchRequestRef = useRef(0);
+
+  useEffect(() => {
+    // Don't run place autocomplete in directions mode — that panel has its own PlaceSearchInput.
+    if (activePanel === 'directions' || activePanel === 'directions-collapsed') {
+      setPlaceSuggestions([]);
+      setSearchingPlaces(false);
+      return;
+    }
+
+    const query = itinerarySearch.trim();
+
+    if (placeSearchTimerRef.current) {
+      clearTimeout(placeSearchTimerRef.current);
+      placeSearchTimerRef.current = null;
+    }
+
+    if (query.length < 2) {
+      setPlaceSuggestions([]);
+      setSearchingPlaces(false);
+      return;
+    }
+
+    placeSearchTimerRef.current = setTimeout(async () => {
+      const reqId = ++placeSearchRequestRef.current;
+      setSearchingPlaces(true);
+      try {
+        const results = await searchPlaces(query);
+        if (reqId !== placeSearchRequestRef.current) return;
+        setPlaceSuggestions(results);
+      } catch {
+        if (reqId !== placeSearchRequestRef.current) return;
+        setPlaceSuggestions([]);
+      } finally {
+        if (reqId === placeSearchRequestRef.current) {
+          setSearchingPlaces(false);
+        }
+      }
+    }, 280);
+
+    return () => {
+      if (placeSearchTimerRef.current) {
+        clearTimeout(placeSearchTimerRef.current);
+        placeSearchTimerRef.current = null;
+      }
+    };
+  }, [activePanel, itinerarySearch]);
   const [showItineraryRoute, setShowItineraryRoute] = useState(true);
 
   const mapsKeyStatus = getMapsApiKeyStatus();
@@ -841,7 +893,7 @@ export default function MapScreen() {
     return 'Select a saved itinerary to show it on the map.';
   }, [activeMapSource.kind, activePanel, itineraryLabel, routeLoading, routeResult]);
 
-  const handleTopSearchPress = useCallback(() => {
+  const handleTopSearchPress = useCallback(async () => {
     if (activePanel === 'directions' || activePanel === 'directions-collapsed') {
       if (routeResult?.polyline?.length) {
         focusMap(routeResult.polyline);
@@ -854,12 +906,43 @@ export default function MapScreen() {
       return;
     }
 
-    const first = filteredItineraries[0];
-    if (!first) return;
-    setActiveItinerary(first.id);
-    selectItinerary(first.id);
-    setSelectedDay('all');
-  }, [activePanel, destinationPlace?.location, filteredItineraries, focusMap, routeResult, selectItinerary, setActiveItinerary]);
+    const query = itinerarySearch.trim();
+
+    if (!query) {
+      Alert.alert('Search', 'Type a city, landmark, or place name first.');
+      return;
+    }
+
+    // Use the suggestion list if it already has results — saves a network round trip.
+    if (placeSuggestions.length > 0) {
+      const top = placeSuggestions.find((item) => !!item.location);
+      if (!top || !top.location) {
+        Alert.alert('No results', 'No usable location found for that search.');
+        return;
+      }
+      setSearchedPlace(top);
+      setPlaceSuggestions([]);
+      focusMap([top.location]);
+      return;
+    }
+
+    try {
+      setSearchingPlaces(true);
+      const results = await searchPlaces(query);
+      const firstWithLocation = results.find((item) => !!item.location);
+      if (!firstWithLocation || !firstWithLocation.location) {
+        Alert.alert('No results', `Couldn't find a place matching "${query}".`);
+        return;
+      }
+      setSearchedPlace(firstWithLocation);
+      setPlaceSuggestions([]);
+      focusMap([firstWithLocation.location]);
+    } catch (err) {
+      Alert.alert('Search failed', err instanceof Error ? err.message : 'Place search failed.');
+    } finally {
+      setSearchingPlaces(false);
+    }
+  }, [activePanel, destinationPlace?.location, focusMap, itinerarySearch, placeSuggestions, routeResult]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -881,6 +964,14 @@ export default function MapScreen() {
         ) : null}
         {destinationPlace?.location ? (
           <Marker coordinate={{ latitude: destinationPlace.location.lat, longitude: destinationPlace.location.lng }} title="Destination" pinColor="#F97316" />
+        ) : null}
+        {searchedPlace?.location ? (
+          <Marker
+            coordinate={{ latitude: searchedPlace.location.lat, longitude: searchedPlace.location.lng }}
+            title={searchedPlace.title}
+            description={searchedPlace.subtitle || undefined}
+            pinColor="#4DA3FF"
+          />
         ) : null}
         {visibleStops.map((stop, index) => (
           <Marker
@@ -913,11 +1004,17 @@ export default function MapScreen() {
                 setRouteResult(null);
               } else {
                 setItinerarySearch(value);
+                if (!value.trim()) {
+                  setSearchedPlace(null);
+                  setPlaceSuggestions([]);
+                }
               }
             }}
             placeholder={topSearchPlaceholder}
             placeholderTextColor="#9CA3AF"
             style={styles.topSearchInput}
+            returnKeyType="search"
+            onSubmitEditing={handleTopSearchPress}
           />
           <Pressable
             onPress={() => {
@@ -940,9 +1037,30 @@ export default function MapScreen() {
             <Text style={styles.segmentButtonText}>🧭</Text>
           </Pressable>
           <Pressable onPress={handleTopSearchPress} style={({ pressed }) => [styles.searchButtonInline, pressed ? styles.pressed : null]}>
-            <Text style={styles.segmentButtonText}>🔍</Text>
+            {searchingPlaces ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.segmentButtonText}>🔍</Text>}
           </Pressable>
         </View>
+
+        {placeSuggestions.length > 0 && activePanel !== 'directions' && activePanel !== 'directions-collapsed' ? (
+          <View style={styles.suggestionsBox}>
+            {placeSuggestions.map((suggestion) => (
+              <Pressable
+                key={suggestion.id}
+                onPress={() => {
+                  if (!suggestion.location) return;
+                  setSearchedPlace(suggestion);
+                  setItinerarySearch(suggestion.title);
+                  setPlaceSuggestions([]);
+                  focusMap([suggestion.location]);
+                }}
+                style={({ pressed }) => [styles.suggestionRow, pressed ? styles.pressed : null]}
+              >
+                <Text style={styles.suggestionTitle} numberOfLines={1}>{suggestion.title}</Text>
+                {suggestion.subtitle ? <Text style={styles.suggestionSubtitle} numberOfLines={1}>{suggestion.subtitle}</Text> : null}
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
         {activePanel === 'itineraries' ? (
           <ScrollView style={styles.panelScroller} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -1242,6 +1360,35 @@ const styles = StyleSheet.create({
   },
   segmentButtonText: {
     fontSize: 17,
+  },
+  suggestionsBox: {
+    marginTop: 8,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E3E7EC',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+  suggestionRow: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F2F5',
+  },
+  suggestionTitle: {
+    color: '#1A1A1A',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  suggestionSubtitle: {
+    color: '#6B7280',
+    fontSize: 13,
+    marginTop: 2,
   },
   searchButtonInline: {
     width: 38,

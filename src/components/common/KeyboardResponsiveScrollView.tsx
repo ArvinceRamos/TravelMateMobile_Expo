@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { ReactElement, useEffect, useMemo, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  RefreshControlProps,
   ScrollView,
   StyleProp,
   StyleSheet,
@@ -18,6 +19,7 @@ export default function KeyboardResponsiveScrollView({
   centerContentWhenKeyboardHidden = false,
   style,
   showsVerticalScrollIndicator = false,
+  refreshControl,
 }: {
   children: React.ReactNode;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -26,6 +28,7 @@ export default function KeyboardResponsiveScrollView({
   centerContentWhenKeyboardHidden?: boolean;
   style?: StyleProp<ViewStyle>;
   showsVerticalScrollIndicator?: boolean;
+  refreshControl?: ReactElement<RefreshControlProps>;
 }) {
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -67,6 +70,7 @@ export default function KeyboardResponsiveScrollView({
         automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
         contentInsetAdjustmentBehavior="always"
         showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+        refreshControl={refreshControl}
       >
         {children}
       </ScrollView>

@@ -590,11 +590,6 @@ function handleManageItinerary(itineraryId: string) {
                     </Text>
                   </View>
                 ) : null}
-
-                <Text style={styles.footnote}>
-                  Native device tokens still require a real device build. Expo Go can show the UI,
-                  but not the full production push flow.
-                </Text>
               </View>
             </View>
           </View>

@@ -193,6 +193,7 @@ export const useItineraryStore = create<ItineraryState>()(
               ...(updates.text !== undefined ? { text: String(updates.text || '').trim() } : {}),
               ...(updates.tripStart !== undefined ? { tripStart: updates.tripStart } : {}),
               ...(updates.tripEnd !== undefined ? { tripEnd: updates.tripEnd } : {}),
+              ...(updates.done !== undefined ? { done: !!updates.done } : {}),
               updatedAt: Date.now(),
             };
 

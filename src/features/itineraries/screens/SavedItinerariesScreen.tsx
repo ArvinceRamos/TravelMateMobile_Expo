@@ -21,6 +21,128 @@ import { computeDaysLabel } from '../../../core/logic/dateTime';
 import { enableItineraryReminders } from '../../../services/firebase/notifications.service';
 import { useNotificationsStore } from '../../../store/notifications.store';
 
+type ParsedActivity = { start: string; end: string; place: string; desc: string };
+type ParsedDay = { title: string; activities: ParsedActivity[] };
+type ParsedItinerary = { headerLines: string[]; days: ParsedDay[] };
+
+function parseItinerary(text: string): ParsedItinerary {
+  if (!text) return { headerLines: [], days: [] };
+
+  const lines = String(text).split(/\r?\n/);
+  const headerLines: string[] = [];
+  const days: ParsedDay[] = [];
+  let currentDay: ParsedDay | null = null;
+  let inHeader = true;
+
+  const dayRe = /^Day\s+\d+\s*[—\-–].+$/i;
+  const timeRe = /^(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})\s+[-–]\s+(.+)$/;
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+
+    if (dayRe.test(line)) {
+      inHeader = false;
+      currentDay = { title: line, activities: [] };
+      days.push(currentDay);
+      continue;
+    }
+
+    if (inHeader) {
+      headerLines.push(line);
+      continue;
+    }
+
+    const tm = line.match(timeRe);
+    if (tm && currentDay) {
+      const rest = tm[3];
+      const sepIdx = rest.indexOf(' - ');
+      const place = sepIdx > -1 ? rest.slice(0, sepIdx).trim() : rest.trim();
+      const desc = sepIdx > -1 ? rest.slice(sepIdx + 3).trim() : '';
+      currentDay.activities.push({ start: tm[1], end: tm[2], place, desc });
+      continue;
+    }
+
+    if (currentDay && currentDay.activities.length > 0) {
+      const last = currentDay.activities[currentDay.activities.length - 1];
+      last.desc = last.desc ? `${last.desc} ${line}` : line;
+    } else if (currentDay) {
+      currentDay.activities.push({ start: '', end: '', place: '', desc: line });
+    }
+  }
+
+  return { headerLines, days };
+}
+
+function ItineraryView({ text }: { text: string }) {
+  const { headerLines, days } = useMemo(() => parseItinerary(text), [text]);
+
+  if (!text || (!headerLines.length && !days.length)) {
+    return <Text style={styles.bodyText}>{text || ''}</Text>;
+  }
+
+  return (
+    <View style={styles.itineraryView}>
+      {headerLines.length > 0 ? (
+        <View style={styles.itineraryHeaderBox}>
+          {headerLines.map((line, i) => {
+            const parts = line.split(/\s*•\s*/);
+            return (
+              <View key={i} style={styles.itineraryHeaderLine}>
+                {parts.map((part, j) => {
+                  const m = part.match(/^([^:]+):\s*(.+)$/);
+                  return (
+                    <View key={j} style={styles.itineraryChip}>
+                      {m ? (
+                        <>
+                          <Text style={styles.itineraryChipKey}>{m[1]}</Text>
+                          <Text style={styles.itineraryChipVal}>{m[2]}</Text>
+                        </>
+                      ) : (
+                        <Text style={styles.itineraryChipPlain}>{part}</Text>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={styles.itineraryDays}>
+        {days.map((day, i) => (
+          <View key={i} style={styles.itineraryDay}>
+            <View style={styles.itineraryDayTitleWrap}>
+              <View style={styles.itineraryDayBar} />
+              <Text style={styles.itineraryDayTitle}>{day.title}</Text>
+            </View>
+            <View style={styles.itineraryDayList}>
+              {day.activities.map((act, j) => (
+                <View key={j} style={styles.itineraryActivity}>
+                  {act.start || act.end ? (
+                    <View style={styles.itineraryActivityTimeRow}>
+                      <View style={styles.itineraryActivityTimePill}>
+                        <Text style={styles.itineraryActivityTimeText}>
+                          {act.start}{act.end ? ` – ${act.end}` : ''}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  <View style={styles.itineraryActivityBody}>
+                    {act.place ? <Text style={styles.itineraryActivityPlace}>{act.place}</Text> : null}
+                    {act.desc ? <Text style={styles.itineraryActivityDesc}>{act.desc}</Text> : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function getTodayISO() {
   const now = new Date();
   return [
@@ -78,6 +200,7 @@ export default function SavedItinerariesScreen() {
   const [retryKey, setRetryKey] = useState(0);
   const [feedback, setFeedback] = useState<FeedbackState>(null);
   const [busyReminderId, setBusyReminderId] = useState<string | null>(null);
+  const [busyDoneId, setBusyDoneId] = useState<string | null>(null);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
   const [editingItinerary, setEditingItinerary] = useState(false);
 
@@ -241,6 +364,29 @@ export default function SavedItinerariesScreen() {
     );
   }
 
+  async function handleToggleDone() {
+    if (!selectedItinerary?.id || busyDoneId === selectedItinerary.id) return;
+
+    setBusyDoneId(selectedItinerary.id);
+    setFeedback(null);
+
+    const result = await updateItinerary(selectedItinerary.id, {
+      done: !selectedItinerary.done,
+    });
+
+    setBusyDoneId(null);
+
+    if (result.ok) {
+      setFeedback({
+        type: 'success',
+        message: selectedItinerary.done ? 'Itinerary marked as not done.' : 'Itinerary marked as done.',
+      });
+      return;
+    }
+
+    setFeedback({ type: 'error', message: result.message });
+  }
+
   return (
     <AppScreen>
       <ScrollView
@@ -351,13 +497,6 @@ export default function SavedItinerariesScreen() {
 
                     <View style={styles.actionsRow}>
                       <Pressable
-                        onPress={() => setEditingItinerary(true)}
-                        style={({ pressed }) => [styles.miniButton, pressed ? styles.pressed : null]}
-                      >
-                        <Text style={styles.miniButtonText}>Edit</Text>
-                      </Pressable>
-
-                      <Pressable
                         onPress={handleViewOnMap}
                         style={({ pressed }) => [styles.miniButton, pressed ? styles.pressed : null]}
                       >
@@ -378,6 +517,31 @@ export default function SavedItinerariesScreen() {
                         ) : (
                           <Text style={styles.miniButtonText}>
                             {hasReminderSource ? 'Manage reminders' : 'Enable reminders'}
+                          </Text>
+                        )}
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => setEditingItinerary(true)}
+                        style={({ pressed }) => [styles.miniButton, pressed ? styles.pressed : null]}
+                      >
+                        <Text style={styles.miniButtonText}>Edit</Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={handleToggleDone}
+                        disabled={busyDoneId === selectedItinerary.id}
+                        style={({ pressed }) => [
+                          styles.miniButton,
+                          busyDoneId === selectedItinerary.id ? styles.buttonDisabled : null,
+                          pressed ? styles.pressed : null,
+                        ]}
+                      >
+                        {busyDoneId === selectedItinerary.id ? (
+                          <ActivityIndicator color="#1F2937" size="small" />
+                        ) : (
+                          <Text style={styles.miniButtonText}>
+                            {selectedItinerary.done ? 'Mark not done' : 'Mark done'}
                           </Text>
                         )}
                       </Pressable>
@@ -411,6 +575,12 @@ export default function SavedItinerariesScreen() {
                         </View>
                       ) : null}
 
+                      {selectedItinerary.done ? (
+                        <View style={styles.metaPill}>
+                          <Text style={styles.metaPillText}>Done</Text>
+                        </View>
+                      ) : null}
+
                       {isTripEnded(selectedItinerary.tripEnd) ? (
                         <View style={styles.metaPill}>
                           <Text style={styles.metaPillText}>Ended</Text>
@@ -428,7 +598,7 @@ export default function SavedItinerariesScreen() {
                         contentContainerStyle={styles.textScrollContent}
                         nestedScrollEnabled
                       >
-                        <Text style={styles.bodyText}>{selectedItinerary.text || ''}</Text>
+                        <ItineraryView text={selectedItinerary.text || ''} />
                       </ScrollView>
                     </View>
                   </View>
@@ -625,6 +795,123 @@ const styles = StyleSheet.create({
     lineHeight: 28,
     fontWeight: '500',
     fontFamily: 'monospace',
+  },
+  itineraryView: {
+    gap: 20,
+  },
+  itineraryHeaderBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 208, 132, 0.28)',
+    backgroundColor: 'rgba(0, 208, 132, 0.10)',
+    padding: 14,
+    gap: 10,
+  },
+  itineraryHeaderLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  itineraryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+  },
+  itineraryChipKey: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#166534',
+    textTransform: 'capitalize',
+  },
+  itineraryChipVal: {
+    fontSize: 11,
+    color: '#1A1A1A',
+  },
+  itineraryChipPlain: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  itineraryDays: {
+    gap: 18,
+  },
+  itineraryDay: {
+    gap: 8,
+  },
+  itineraryDayTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0, 208, 132, 0.10)',
+    overflow: 'hidden',
+  },
+  itineraryDayBar: {
+    width: 3,
+    backgroundColor: '#00D084',
+    borderRadius: 2,
+  },
+  itineraryDayTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    flex: 1,
+    paddingVertical: 4,
+  },
+  itineraryDayList: {
+    gap: 10,
+  },
+  itineraryActivity: {
+    borderWidth: 1,
+    borderColor: '#D7DDE5',
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    padding: 14,
+    gap: 8,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  itineraryActivityTimeRow: {
+    flexDirection: 'row',
+  },
+  itineraryActivityTimePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(0, 208, 132, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(0, 208, 132, 0.28)',
+    alignSelf: 'flex-start',
+  },
+  itineraryActivityTimeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#166534',
+    letterSpacing: 0.4,
+  },
+  itineraryActivityBody: {
+    gap: 4,
+  },
+  itineraryActivityPlace: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  itineraryActivityDesc: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: '#6B7280',
   },
   inlineNotice: {
     borderRadius: 14,
